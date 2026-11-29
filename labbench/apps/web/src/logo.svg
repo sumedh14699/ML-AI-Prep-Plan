@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="LabBench logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fed"/>
+      <stop offset="1" stop-color="#8b4fe0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <!-- flask -->
+  <path d="M25 11h14M27.5 11v15L14.6 48.2A4 4 0 0 0 18 54h28a4 4 0 0 0 3.4-5.8L36.5 26V11" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- a small network inside the flask -->
+  <path d="M24 46L32 35L41 46M24 46H41" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="32" cy="35" r="3.8" fill="#4fe3c1"/>
+  <circle cx="24" cy="46" r="3.8" fill="#ffb03a"/>
+  <circle cx="41" cy="46" r="3.8" fill="#ff7a6b"/>
+</svg>

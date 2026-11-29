@@ -147,3 +147,6 @@ a.statbox.link:hover,button.statbox.link:hover{border-color:var(--accent);box-sh
 
 /* overflow-x:hidden on html/body turns them into scroll containers and silently breaks position:sticky (header, outline); clip does not */
 html,body{overflow-x:clip!important}
+
+/* ---- logo ---- */
+.brand::before{width:28px;height:28px;border-radius:0;background:url("./logo.svg") center/contain no-repeat;box-shadow:none}
