@@ -1,0 +1,123 @@
+---
+id: edge-vs-cloud
+title: "Edge vs cloud inference"
+track: "Track 5: IoT"
+order: 25
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [tinyml-workflow, deployment]
+objectives:
+  - Compare running models on the device, at a gateway, or in the cloud
+  - Quantify latency, bandwidth, energy, privacy and cost trade-offs
+  - Design hybrid systems (filter on the edge, analyse in the cloud)
+---
+
+## 1. Where should the model run?
+
+<FormulaLab
+  title="Edge vs cloud calculator for one device"
+  inputs={[
+    { id: "rate", label: "Raw data rate", min: 0.01, max: 2000, value: 20, log: true, unit: "kB/s" },
+    { id: "rtt", label: "Network round trip", min: 10, max: 1000, value: 120, log: true, unit: "ms" },
+    { id: "cloud", label: "Cloud inference time", min: 1, max: 500, value: 20, log: true, unit: "ms" },
+    { id: "edge", label: "On-device inference time", min: 0.1, max: 2000, value: 15, log: true, unit: "ms" },
+    { id: "radio", label: "Radio energy per kB sent", min: 0.1, max: 20, value: 2, log: true, unit: "mJ" },
+    { id: "cpu", label: "On-device energy per inference", min: 0.01, max: 50, value: 0.5, log: true, unit: "mJ" },
+    { id: "ips", label: "Inferences per second", min: 0.01, max: 30, value: 2, log: true }
+  ]}
+  compute={(v) => {
+    const cloudLat = v.rtt + v.cloud;
+    const edgeLat = v.edge;
+    const cloudPower = v.rate * v.radio;
+    const edgePower = v.ips * v.cpu + v.ips * 0.05 * v.radio;
+    const gbDay = (v.rate * 86400) / 1e6;
+    return {
+      outputs: [
+        { label: "Cloud latency", value: cloudLat, unit: "ms" },
+        { label: "Edge latency", value: edgeLat, unit: "ms", tone: edgeLat < cloudLat ? "ok" : "warn" },
+        { label: "Cloud: radio power", value: cloudPower, unit: "mW" },
+        { label: "Edge: compute + results power", value: edgePower, unit: "mW", tone: edgePower < cloudPower ? "ok" : "warn" },
+        { label: "Data uploaded per day (cloud)", value: gbDay, unit: "GB" }
+      ],
+      note: "Edge wins when data is big, latency matters, connectivity is unreliable, or data is private. Cloud wins when models are large, need frequent updates, or combine data from many devices. Rough model; measure real numbers."
+    };
+  }}
+/>
+
+<Diagram
+  title="Hybrid: the common answer"
+  height={210}
+  steps={[
+    { text: "The device runs a tiny, cheap model on every window: 'is anything interesting happening?'", active: ["dev"] },
+    { text: "Only interesting windows (or summaries) are sent to the gateway or cloud.", active: ["dev", "gw"] },
+    { text: "A large model in the cloud analyses them in depth and combines data across devices.", active: ["gw", "cloud"] },
+    { text: "The cloud retrains models on collected data and pushes improved versions back via OTA.", active: ["cloud", "dev"] }
+  ]}
+  nodes={[
+    { id: "dev", label: "Device: tiny trigger model", x: 0, y: 60, kind: "hw", detail: "Wake-word, motion trigger, anomaly gate." },
+    { id: "gw", label: "Gateway: medium model", x: 250, y: 60, kind: "net", detail: "Raspberry Pi: detection, aggregation." },
+    { id: "cloud", label: "Cloud: large models", x: 500, y: 60, kind: "model", detail: "LLMs, fleet analytics, retraining." }
+  ]}
+  edges={[["dev", "gw", "events"], ["gw", "cloud"], ["cloud", "dev", "OTA model updates"]]}
+/>
+
+<CompareLab
+  title="Decision factors"
+  columns={["Factor", "Favors edge", "Favors cloud"]}
+  rows={[
+    ["Latency", "Control loops, safety (ms)", "Dashboards, reports (seconds OK)"],
+    ["Bandwidth", "Audio, video, high-rate vibration", "Small, infrequent readings"],
+    ["Connectivity", "Unreliable or none", "Always on"],
+    ["Privacy", "Cameras, microphones, health data", "Anonymous telemetry"],
+    ["Model size", "Small (KB–MB)", "Large (GB): LLMs, big vision models"],
+    ["Updates", "Rare", "Frequent iteration"],
+    ["Cost at scale", "One-time hardware", "Per-request compute + data transfer"]
+  ]}
+/>
+
+<CodeCell
+  title="Event-triggered upload: how much bandwidth does an edge filter save?"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+seconds = 3600
+activity = np.zeros(seconds); 
+for start in rng.integers(0, seconds - 30, 6): activity[start:start + 30] = 1     # six 30-second events in an hour
+raw_kb_per_s = 32                                     # e.g. 16 kHz 16-bit audio
+cloud_kb = raw_kb_per_s * seconds
+edge_kb = raw_kb_per_s * activity.sum() + 0.05 * seconds    # send audio only during events + tiny heartbeats
+print(f"stream everything: {cloud_kb/1024:.1f} MB/hour")
+print(f"edge-triggered:    {edge_kb/1024:.2f} MB/hour  ({100 * edge_kb / cloud_kb:.1f}% of the data)")`}
+/>
+
+## Try it live: a day of events
+
+<EdgeCloudLab />
+
+<BreakIt title="Cloud-only safety">
+
+Put the pump's overflow detection only in the cloud, then cut the internet (round trip = ∞). The pump keeps running. Push a 2 GB model onto an ESP32: it can't fit. Neither extreme works everywhere; place each function where its constraints are met.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A camera doorbell should detect people without uploading video all day. Best design?"
+  options={["Stream all video to the cloud", "Detect on-device, upload only clips", "Use no ML at all", "Upload hourly snapshots only"]}
+  answer={1}
+  explain="Edge triggering saves bandwidth and protects privacy; the cloud handles deeper analysis of relevant clips."
+/>
+
+<Quiz
+  id="q2"
+  question="When is cloud inference clearly the better choice?"
+  options={["Hard real-time control", "Big, shared models; latency is fine", "No internet", "Sensitive audio"]}
+  answer={1}
+  explain="Centralized models are easier to improve and can see the whole fleet."
+/>
+
+<Innovate>
+
+For your greenhouse: list every ML function you'd want (watering prediction, disease detection from photos, anomaly detection on the pump, a chat assistant). Assign each to device, gateway or cloud using the calculator, and justify each choice in one line.
+
+</Innovate>

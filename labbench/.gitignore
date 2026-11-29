@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+apps/server/workspace/
+.lancedb/
+*.db
+*.joblib
+*.onnx
+*.pt
+labs/lora-finetune/adapter/
+labs/lora-finetune/runs/
+labs/mqtt/passwords.txt
+labs/mqtt/mosquitto-data/
+.env

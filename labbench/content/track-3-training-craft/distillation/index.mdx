@@ -1,0 +1,88 @@
+---
+id: distillation
+title: Knowledge distillation
+track: "Track 3: Training Craft & Innovation"
+order: 4
+level: advanced
+tier: 1
+est_minutes: 30
+prereqs: [loss-functions, transfer-learning]
+objectives:
+  - Train a small student model to imitate a large teacher
+  - Explain soft targets, temperature and "dark knowledge"
+  - Decide when distillation beats training the small model directly
+---
+
+## 1. Learn from the teacher's doubts
+
+<DistillationLab />
+
+<Diagram
+  title="Distillation training"
+  height={220}
+  steps={[
+    { text: "A large, accurate teacher (or an ensemble) predicts on the training data, with temperature T > 1 to soften its probabilities.", active: ["x", "teacher", "soft"] },
+    { text: "The small student predicts on the same inputs at the same temperature.", active: ["x", "student"] },
+    { text: "Loss = α·KL(teacher ‖ student) · T² + (1−α)·cross-entropy with the true labels.", active: ["soft", "student", "loss"] },
+    { text: "The student can also learn from unlabelled data: the teacher provides the targets. LLM distillation uses the teacher's generated text or full token distributions.", active: ["teacher", "loss"] }
+  ]}
+  nodes={[
+    { id: "x", label: "Inputs", x: 0, y: 70, kind: "data", detail: "Labelled or unlabelled." },
+    { id: "teacher", label: "Teacher (big)", x: 200, y: 0, kind: "model", detail: "Frozen." },
+    { id: "student", label: "Student (small)", x: 200, y: 140, kind: "model", detail: "Trained." },
+    { id: "soft", label: "Soft targets (T)", x: 400, y: 0, kind: "data", detail: "e.g. cat 0.7, dog 0.2, fox 0.1." },
+    { id: "loss", label: "KL + CE", x: 600, y: 70, kind: "loss", detail: "" }
+  ]}
+  edges={[["x", "teacher"], ["x", "student"], ["teacher", "soft"], ["soft", "loss"], ["student", "loss"]]}
+/>
+
+<CodeCell
+  title="Distill a random forest into a tiny MLP"
+  code={`import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.neural_network import MLPRegressor, MLPClassifier
+X, y = make_moons(3000, noise=0.3, random_state=0)
+Xtr, ytr, Xte, yte = X[:200], y[:200], X[2000:], y[2000:]
+Xun = X[200:2000]                                            # unlabelled pool
+teacher = RandomForestClassifier(300, min_samples_leaf=3, random_state=0).fit(Xtr, ytr)
+direct = MLPClassifier(hidden_layer_sizes=(8,), max_iter=2000, random_state=0).fit(Xtr, ytr)
+soft = teacher.predict_proba(np.vstack([Xtr, Xun]))[:, 1]     # teacher labels the unlabelled data too
+student = MLPRegressor(hidden_layer_sizes=(8,), max_iter=2000, random_state=0).fit(np.vstack([Xtr, Xun]), soft)
+acc = lambda p: ((p > 0.5) == yte).mean()
+print("teacher (300 trees):          ", round(teacher.score(Xte, yte), 3))
+print("tiny MLP trained on 200 labels:", round(direct.score(Xte, yte), 3))
+print("tiny MLP distilled from teacher:", round(acc(student.predict(Xte)), 3))`}
+/>
+
+## Try it live: the distillation temperature
+
+<DistillTempLab />
+
+<BreakIt title="Distill a bad teacher">
+
+Replace the teacher with a single deep decision tree (`DecisionTreeClassifier()`) that overfits. The student faithfully copies its mistakes. A student is only as good as its teacher's generalization, and an LLM distilled from another model inherits its biases and errors too.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why use temperature T > 1 for distillation?"
+  options={["To speed up training", "To soften the teacher's outputs", "To make the student model larger", "To remove the need for labels"]}
+  answer={1}
+  explain="At T = 1 a confident teacher gives almost one-hot outputs, hiding how classes relate."
+/>
+
+<Quiz
+  id="q2"
+  question="A major practical benefit of distillation is…"
+  options={["The student is always more accurate than the teacher", "The teacher can label extra data", "It needs no data", "It removes the need for evaluation"]}
+  answer={1}
+  explain="Unlabelled data is cheap; the teacher turns it into rich training signal."
+/>
+
+<Innovate>
+
+Distillation for IoT: a big model on a server labels sensor data, and a tiny model is distilled for the microcontroller. Sketch this pipeline for the gesture-recognition TinyML lesson (Track 5). What would the teacher be?
+
+</Innovate>

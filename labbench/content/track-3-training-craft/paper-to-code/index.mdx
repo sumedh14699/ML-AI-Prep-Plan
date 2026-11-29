@@ -1,0 +1,117 @@
+---
+id: paper-to-code
+title: Reading and reproducing a research paper
+track: "Track 3: Training Craft & Innovation"
+order: 10
+level: advanced
+tier: 1
+est_minutes: 45
+prereqs: [ablations]
+objectives:
+  - Read a paper efficiently with a three-pass method
+  - Turn a paper's method into a diagram and a minimal implementation
+  - Reproduce a key result and compare it honestly
+---
+
+## 1. Three passes
+
+<Diagram
+  title="Paper → working code"
+  height={260}
+  steps={[
+    { text: "Pass 1 (10 min): title, abstract, figures, conclusion. What problem? What's the claimed improvement? Is it relevant?", active: ["p1"] },
+    { text: "Pass 2 (1 h): method section and main results table. Draw the architecture/algorithm as a diagram. List the exact loss, data and hyperparameters.", active: ["p1", "p2", "dia"] },
+    { text: "Pass 3: re-derive the key equations. Note unclear details and check the appendix or released code.", active: ["p2", "p3"] },
+    { text: "Implement the smallest version on a toy dataset. Verify each piece (shapes, gradient check, overfit one batch).", active: ["dia", "mini"] },
+    { text: "Reproduce one headline result (or a scaled-down trend) with a baseline from the same code. Then ablate the paper's key idea.", active: ["mini", "rep"] }
+  ]}
+  nodes={[
+    { id: "p1", label: "Pass 1: skim", x: 0, y: 0, kind: "data", detail: "Decide whether to continue." },
+    { id: "p2", label: "Pass 2: method + results", x: 200, y: 0, kind: "data", detail: "" },
+    { id: "p3", label: "Pass 3: details", x: 400, y: 0, kind: "data", detail: "" },
+    { id: "dia", label: "Diagram it", x: 200, y: 120, kind: "app", detail: "If you can't draw it, you don't understand it yet." },
+    { id: "mini", label: "Minimal implementation", x: 400, y: 120, kind: "model", detail: "Toy data, small model." },
+    { id: "rep", label: "Reproduce + ablate", x: 600, y: 120, kind: "loss", detail: "Compare to their numbers and a baseline." }
+  ]}
+  edges={[["p1", "p2"], ["p2", "p3"], ["p2", "dia"], ["dia", "mini"], ["mini", "rep"]]}
+/>
+
+<ChecklistLab
+  id="paper"
+  title="Reproduction worksheet"
+  tag="Research tool"
+  items={[
+    { text: "One-sentence summary of the paper's claim", hint: "e.g. 'Residual connections let 100+ layer CNNs train better than shallow ones.'" },
+    "Diagram of the method drawn by me",
+    "Exact loss function written out",
+    "Datasets, preprocessing and splits listed",
+    "All hyperparameters listed (and which are missing)",
+    "Baseline the paper compares against",
+    "Minimal implementation runs on toy data",
+    "Overfit-one-batch test passes",
+    "Key result reproduced (or trend at smaller scale)",
+    "Ablation of the main idea done with 3+ seeds",
+    "Notes on differences from the paper and possible reasons"
+  ]}
+/>
+
+## 2. Worked example: "Dropout" (Srivastava et al., 2014), in miniature
+
+Claim: randomly dropping hidden units during training reduces overfitting. Reproduce the trend on a small, overfitting-prone problem: 300 training digits where a quarter of the labels are wrong, and a wide network trained for a long time.
+
+<CodeCell
+  title="Reproduce the dropout effect in NumPy (takes under a minute in the browser)"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+X, y = load_digits(return_X_y=True); X = X / 16
+rng = np.random.default_rng(0); idx = rng.permutation(len(y)); tr, te = idx[:300], idx[300:]
+NOISE = 0.25                                            # share of training labels replaced at random
+y_train = y.copy(); flip = rng.random(len(y)) < NOISE; y_train[flip] = rng.integers(0, 10, flip.sum())
+Y = np.eye(10)[y_train]
+def train(p_drop, seed, epochs=600, H=128, lr=0.1):
+    r = np.random.default_rng(seed)
+    W1 = r.normal(0, np.sqrt(2 / 64), (64, H)); W2 = r.normal(0, np.sqrt(1 / H), (H, 10))
+    for _ in range(epochs):
+        h = np.maximum(0, X[tr] @ W1)
+        if p_drop: h = h * ((r.random(h.shape) > p_drop) / (1 - p_drop))   # inverted dropout
+        z = h @ W2; pz = np.exp(z - z.max(1, keepdims=True)); pz /= pz.sum(1, keepdims=True)
+        g = (pz - Y[tr]) / len(tr); dh = (g @ W2.T) * (h > 0)
+        W2 -= lr * h.T @ g; W1 -= lr * X[tr].T @ dh
+    acc = lambda A, b: ((np.maximum(0, A @ W1) @ W2).argmax(1) == b).mean()
+    return acc(X[tr], y_train[tr]), acc(X[te], y[te])      # train on noisy labels, test on clean ones
+for p in [0.0, 0.5]:
+    res = np.array([train(p, s) for s in range(3)])
+    print(f"dropout {p}: fits noisy train labels {res[:, 0].mean():.3f}   clean test accuracy {res[:, 1].mean():.3f} ± {res[:, 1].std():.3f}")`}
+/>
+
+## Try it live: is the improvement real?
+
+<SeedVarianceLab />
+
+<BreakIt title="When reproduction fails">
+
+Set `NOISE = 0.0` and run again. The dropout gain almost disappears: on clean, easy data there is little overfitting to fix. Then set `epochs=150`: without long training, the no-dropout network has not memorized the noise yet, so dropout no longer helps and even costs a little accuracy. Papers often report results in a regime that favours their method. A "failed" reproduction that finds the boundary of a claim is valuable knowledge, so write it down.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your reimplementation gets 3% worse results than the paper. First step?"
+  options={["Declare the paper wrong", "Check missing details first", "Tune hyperparameters on the test set", "Give up on reproducing it"]}
+  answer={1}
+  explain="Small undocumented details often explain gaps. Only then consider that the result may not hold."
+/>
+
+<Quiz
+  id="q2"
+  question="Why implement a minimal toy version first?"
+  options={["Toy results are publishable", "Fast iteration finds bugs early", "It is required by reviewers", "To avoid running baselines"]}
+  answer={1}
+  explain="Bugs are far easier to find at small scale."
+/>
+
+<Innovate>
+
+Pick a paper from this platform's lessons (ResNet, Adam, LoRA, DDPM, PPO), fill in the worksheet, and reproduce one trend in a code cell. Then propose one modification and ablate it. Congratulations: that's the full research loop.
+
+</Innovate>

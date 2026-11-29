@@ -1,0 +1,89 @@
+---
+id: quantization-pruning
+title: "Making models small: quantization and pruning"
+track: "Track 3: Training Craft & Innovation"
+order: 5
+level: advanced
+tier: 1
+est_minutes: 40
+prereqs: [inference-tricks, mlp-and-activations]
+objectives:
+  - Quantize weights to 8 or 4 bits and measure the error
+  - Compare per-tensor vs per-channel scales and handle outliers
+  - Prune weights by magnitude and recover accuracy with fine-tuning
+---
+
+## 1. Fewer bits per number
+
+<QuantizationLab />
+
+<Diagram
+  title="Ways to quantize"
+  height={210}
+  nodes={[
+    { id: "ptq", label: "Post-training quantization", x: 0, y: 0, kind: "model", detail: "Convert after training using a small calibration set. Fast; int8 usually loses <1% accuracy." },
+    { id: "qat", label: "Quantization-aware training", x: 260, y: 0, kind: "model", detail: "Simulate rounding during training so the model adapts. Best for 4-bit and tiny models." },
+    { id: "llm", label: "LLM weight-only (GPTQ, AWQ, GGUF Q4)", x: 520, y: 0, kind: "model", detail: "Quantize weights to ~4 bits, keep activations in 16-bit. What Ollama/llama.cpp models use." },
+    { id: "edge", label: "Full int8 (TFLite, ONNX)", x: 260, y: 120, kind: "hw", detail: "Weights and activations in int8 for microcontrollers and NPUs." }
+  ]}
+  edges={[["ptq","qat","if accuracy drops"],["qat","llm"],["ptq","edge","for microcontrollers"]]}
+/>
+
+## 2. Remove what doesn't matter
+
+<PruningLab />
+
+<CodeCell
+  title="int8 quantization of a trained network: size and accuracy"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+from sklearn.neural_network import MLPClassifier
+X, y = load_digits(return_X_y=True); X = X / 16
+net = MLPClassifier(hidden_layer_sizes=(64,), max_iter=500, random_state=0).fit(X[:1400], y[:1400])
+def predict(Ws, bs, A):
+    h = np.maximum(0, A @ Ws[0] + bs[0]); return (h @ Ws[1] + bs[1]).argmax(1)
+def quant(W, bits, per_channel):
+    q = 2 ** (bits - 1) - 1
+    scale = (np.abs(W).max(0, keepdims=True) if per_channel else np.abs(W).max()) / q
+    return np.round(W / scale) * scale
+base = (predict(net.coefs_, net.intercepts_, X[1400:]) == y[1400:]).mean()
+print(f"float32: acc {base:.3f}  size {sum(W.size for W in net.coefs_) * 4 / 1024:.1f} KB")
+for bits in [8, 4, 3, 2]:
+    for pc in [False, True]:
+        Wq = [quant(W, bits, pc) for W in net.coefs_]
+        acc = (predict(Wq, net.intercepts_, X[1400:]) == y[1400:]).mean()
+        print(f"int{bits} {'per-channel' if pc else 'per-tensor ':11s}: acc {acc:.3f}  size {sum(W.size for W in Wq) * bits / 8 / 1024:.1f} KB")`}
+/>
+
+## Try it live: quantize weights
+
+<QuantWeightsLab />
+
+<BreakIt title="Find the breaking point">
+
+1. In the quantization lab, add the outlier and go to 4 bits per-tensor: the small channel collapses to a couple of levels and its error explodes. Switch to per-channel.
+2. In the pruning lab, push sparsity to 95% with no fine-tuning: the boundary falls apart. Add 100 fine-tuning epochs and watch much of the accuracy return.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Going from float32 to int8 makes weights…"
+  options={["2× smaller", "4× smaller", "8× smaller", "No smaller"]}
+  answer={1}
+  explain="32 bits → 8 bits. 4-bit is 8× smaller (plus a little overhead for scales)."
+/>
+
+<Quiz
+  id="q2"
+  question="Unstructured pruning (zeroing individual weights) often doesn't speed up a model on a normal CPU because…"
+  options={["Zeros are slow to multiply", "Zeros are still multiplied densely", "Pruning increases the model size", "It only works on GPUs"]}
+  answer={1}
+  explain="Structured pruning removes whole rows/filters, which shrinks the actual matrices."
+/>
+
+<Innovate>
+
+Combine both: prune 50% of the digits MLP's weights, fine-tune briefly (retrain with the mask using sklearn's `partial_fit` or your own loop), then quantize to int8. What's the smallest model (in KB) that keeps accuracy above 95%? That's the TinyML deployment workflow in miniature.
+
+</Innovate>

@@ -1,0 +1,133 @@
+---
+id: components
+title: "Components: capacitors, diodes, LEDs, transistors, datasheets"
+track: "Track 5: IoT"
+order: 4
+level: beginner
+tier: 1
+est_minutes: 50
+prereqs: [circuits]
+objectives:
+  - Use capacitors for timing, filtering and decoupling
+  - Pick the right resistor for an LED, and read resistor colour codes
+  - Switch loads with transistors and MOSFETs, and read the key lines of a datasheet
+---
+
+## 1. Capacitors store charge
+
+A capacitor charges and discharges with a characteristic time τ = R·C. That makes it a timer, a smoother of noisy supplies, and a filter.
+
+<FormulaLab
+  title="RC charging and discharging"
+  inputs={[
+    { id: "r", label: "Resistance", min: 100, max: 1000000, value: 10000, log: true, unit: "Ω" },
+    { id: "c", label: "Capacitance (µF)", min: 0.01, max: 1000, value: 100, log: true, unit: "µF" },
+    { id: "v", label: "Supply", min: 1, max: 12, step: 0.1, value: 5, unit: "V" }
+  ]}
+  compute={(v) => {
+    const tau = v.r * v.c * 1e-6;
+    const ts = Array.from({ length: 120 }, (_, k) => (k / 119) * 5 * tau);
+    return {
+      outputs: [
+        { label: "Time constant τ = RC", value: tau, unit: "s" },
+        { label: "63% charged at", value: tau, unit: "s" },
+        { label: "~99% charged at 5τ", value: 5 * tau, unit: "s" }
+      ],
+      plot: { series: [{ name: "charging", pts: ts.map((t) => [t, v.v * (1 - Math.exp(-t / tau))]) }, { name: "discharging", pts: ts.map((t) => [t, v.v * Math.exp(-t / tau)]) }], xLabel: "time (s)", yLabel: "capacitor voltage (V)", vLines: [{ x: tau, label: "τ" }] },
+      note: "Put a 100 nF capacitor next to every chip's power pin ('decoupling'): it supplies sudden current bursts and keeps noise off the supply."
+    };
+  }}
+/>
+
+## 2. Diodes and LEDs
+
+<FunctionPlotLab
+  title="Diode current vs voltage (Shockley equation)"
+  fns={[
+    { name: "silicon diode (mA)", f: (v) => Math.min(100, 1e-9 * (Math.exp(v / 0.026 / 1.8) - 1) * 1000) },
+    { name: "red LED (mA)", f: (v) => Math.min(100, 1e-15 * (Math.exp(v / 0.026 / 2) - 1) * 1000) }
+  ]}
+  domain={[-0.5, 2.2]}
+  yDomain={[0, 60]}
+  xLabel="voltage across (V)"
+  yLabel="current (mA)"
+/>
+
+An LED barely conducts until its forward voltage, then current shoots up. **Always** limit LED current with a resistor:
+
+<CircuitLab mode="LED + resistor" />
+
+<ResistorColorLab />
+
+## 3. Transistors as switches
+
+A GPIO pin gives ~10 mA at 3.3 V. A motor or LED strip needs much more. A transistor lets the small pin current control a big load current.
+
+<FormulaLab
+  title="NPN transistor switch: is the base resistor right?"
+  inputs={[
+    { id: "load", label: "Load current needed", min: 10, max: 1000, value: 200, log: true, unit: "mA" },
+    { id: "beta", label: "Transistor gain β (datasheet hFE)", min: 20, max: 300, step: 5, value: 100 },
+    { id: "vgpio", label: "GPIO voltage", min: 1.8, max: 5, step: 0.1, value: 3.3, unit: "V" },
+    { id: "rb", label: "Base resistor", min: 100, max: 100000, value: 1000, log: true, unit: "Ω" }
+  ]}
+  compute={(v) => {
+    const ib = ((v.vgpio - 0.7) / v.rb) * 1000;
+    const maxIc = ib * v.beta;
+    const sat = maxIc >= v.load * 1.5;
+    return {
+      outputs: [
+        { label: "Base current", value: ib, unit: "mA", tone: ib > 12 ? "bad" : "ok" },
+        { label: "Max collector current (β·Ib)", value: maxIc, unit: "mA" },
+        { label: "Fully on (saturated)?", value: sat ? "yes" : "no: transistor will heat up", tone: sat ? "ok" : "bad" }
+      ],
+      note: "Aim for β·Ib ≈ 2–3× the load current so the transistor is fully on. For big loads prefer a logic-level MOSFET: its gate draws almost no current. Always add a flyback diode across motors and relays."
+    };
+  }}
+/>
+
+<Diagram
+  title="Reading a datasheet: the 6 lines that matter"
+  height={220}
+  nodes={[
+    { id: "abs", label: "Absolute maximum ratings", x: 0, y: 0, kind: "loss", detail: "Never exceed: voltage, current, temperature. Not operating values!" },
+    { id: "op", label: "Recommended operating conditions", x: 240, y: 0, kind: "hw", detail: "Where it works as specified (e.g. 3.0–3.6 V)." },
+    { id: "el", label: "Electrical characteristics", x: 480, y: 0, kind: "hw", detail: "Typical/min/max values: forward voltage, gain, current draw." },
+    { id: "pin", label: "Pinout", x: 0, y: 120, kind: "data", detail: "Which leg is which. The #1 cause of dead parts." },
+    { id: "app", label: "Typical application circuit", x: 240, y: 120, kind: "app", detail: "Copy it: the manufacturer tested it." },
+    { id: "pkg", label: "Package / footprint", x: 480, y: 120, kind: "data", detail: "Physical size for your PCB or breadboard." }
+  ]}
+  edges={[["abs","op","stay inside"],["op","el","gives"],["pin","app","wire it as in"],["app","pkg","then place it"]]}
+/>
+
+## Try it live: an RC circuit
+
+<RCTimeLab />
+
+<BreakIt title="Burn an LED (virtually)">
+
+In the LED circuit, pick a blue LED at 5 V and lower the resistor to 47 Ω: about 40 mA, double the typical maximum. Then remove the resistor entirely in your head: current is limited only by the battery's internal resistance, and the LED dies instantly. In the transistor calculator, use a 100 kΩ base resistor with a 500 mA motor: the transistor isn't fully on and would overheat.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Red LED (2 V, 15 mA) on a 3.3 V pin. Resistor?"
+  options={["About 87 Ω (use 100 Ω)", "1 MΩ", "0 Ω", "10 Ω"]}
+  answer={0}
+  explain="R = (3.3 − 2.0) / 0.015 ≈ 87 Ω; pick the next standard value up (100 Ω)."
+/>
+
+<Quiz
+  id="q2"
+  question="Why put a diode across a relay coil or motor?"
+  options={["To make the motor faster", "To absorb the switch-off spike", "To light up the coil", "To change the motor's direction"]}
+  answer={1}
+  explain="Inductive loads resist sudden current changes and generate large reverse voltages: the flyback diode gives that current a safe path."
+/>
+
+<Innovate>
+
+Find the datasheet of a part you might use (e.g. the DHT22 or an IRLZ44N MOSFET) and extract: supply range, current draw, absolute maximum voltage, and the typical application circuit. Write them on one card. This habit prevents most hardware mistakes.
+
+</Innovate>

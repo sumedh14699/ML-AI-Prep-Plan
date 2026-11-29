@@ -1,0 +1,102 @@
+---
+id: gradient-boosting
+title: Gradient boosting (XGBoost, LightGBM)
+track: "Track 1: Classical ML"
+order: 10
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [random-forests]
+objectives:
+  - Explain boosting as fitting each new tree to the remaining errors
+  - "Tune the key knobs: learning rate, number of trees, depth, early stopping"
+  - Know why boosted trees dominate tabular data
+---
+
+## 1. Fix the mistakes, one small tree at a time
+
+Bagging trains trees independently and averages. **Boosting** trains them in sequence: each new small tree fits the *residuals* (what the ensemble so far still gets wrong), scaled down by a learning rate.
+
+<Diagram
+  title="Boosting loop"
+  height={210}
+  steps={[
+    { text: "Start with a constant prediction (the mean).", active: ["f0"] },
+    { text: "Compute residuals: target minus current prediction (more generally, the negative gradient of the loss).", active: ["f0", "res"] },
+    { text: "Fit a small tree (depth 1–6) to those residuals.", active: ["res", "tree"] },
+    { text: "Add it with a small learning rate: F ← F + η·tree. Repeat hundreds of times, stopping when validation error stops improving.", active: ["tree", "add", "f0"] }
+  ]}
+  nodes={[
+    { id: "f0", label: "Current model F", x: 0, y: 60, kind: "model", detail: "Sum of all trees so far." },
+    { id: "res", label: "Residuals", x: 190, y: 60, kind: "loss", detail: "What is still wrong." },
+    { id: "tree", label: "Fit small tree", x: 380, y: 60, kind: "model", detail: "A weak learner." },
+    { id: "add", label: "F + η·tree", x: 570, y: 60, kind: "model", detail: "Shrinkage η (0.01–0.3) makes learning gradual and robust." }
+  ]}
+  edges={[["f0", "res"], ["res", "tree"], ["tree", "add"], ["add", "f0", "repeat"]]}
+/>
+
+<BoostingLab />
+
+## 2. Real boosting, with early stopping
+
+<CodeCell
+  title="HistGradientBoosting (LightGBM-style) on a non-linear table"
+  code={`import numpy as np
+from sklearn.datasets import make_friedman1
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+X, y = make_friedman1(n_samples=3000, noise=1.0, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, random_state=0)
+models = {
+  "linear": LinearRegression(),
+  "random forest": RandomForestRegressor(200, random_state=0, n_jobs=1),
+  "boosting": HistGradientBoostingRegressor(learning_rate=0.1, max_iter=1000, early_stopping=True, validation_fraction=0.15, random_state=0),
+}
+for name, m in models.items():
+    m.fit(X_tr, y_tr)
+    rmse = np.sqrt(np.mean((m.predict(X_te) - y_te) ** 2))
+    print(f"{name:14s} RMSE {rmse:.3f}")
+print("boosting stopped after", models["boosting"].n_iter_, "trees")`}
+/>
+
+<Callout kind="tip" title="Tuning order that works">
+
+1. Learning rate 0.05–0.1, many trees, **early stopping** on a validation set.
+2. Tree size: max depth 3–8 (or num_leaves in LightGBM).
+3. Regularization: min samples per leaf, L2 on leaf values, row/column subsampling.
+4. Finally lower the learning rate and let it run longer for the last bit of accuracy.
+
+</Callout>
+
+## Try it live: boosting round by round
+
+<BoostRoundsLab />
+
+<BreakIt title="Boost into overfitting">
+
+In the playground set learning rate 1.0 and 60 rounds: the curve chases the noise in individual points. With 0.1 it needs more rounds but ends smoother. Without early stopping, boosting *will* overfit eventually; unlike random forests, more trees is not always safe.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="In gradient boosting, each new tree is trained on…"
+  options={["A bootstrap sample of the original targets", "The ensemble's residuals", "Random labels", "The test set"]}
+  answer={1}
+  explain="That's the core idea: sequential error correction. With squared error, the negative gradient is exactly the residual."
+/>
+
+<Quiz
+  id="q2"
+  question="Your boosted model's validation error starts rising after 400 trees. Best fix?"
+  options={["Add 4000 more trees", "Use early stopping", "Remove the validation set", "Increase depth to 20"]}
+  answer={1}
+  explain="Early stopping picks the best number of trees automatically; lower learning rates make the optimum flatter and usually better."
+/>
+
+<Innovate>
+
+Replace squared error with absolute error in the boosting idea: residuals become sign(y − F). In sklearn try `loss="absolute_error"` and add a few huge outliers to y_train. Which loss is more robust? You've just customized the loss of a boosting model, the most common "innovation" in Kaggle solutions.
+
+</Innovate>

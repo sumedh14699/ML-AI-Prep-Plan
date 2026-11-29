@@ -1,0 +1,95 @@
+---
+id: gnns
+title: Graph neural networks
+track: "Track 2: Deep Learning"
+order: 17
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [mlp-and-activations, linear-algebra]
+objectives:
+  - Represent data as nodes, edges and features
+  - Explain message passing and what k layers can "see"
+  - Recognize over-smoothing and typical GNN applications
+---
+
+## 1. When the connections are the data
+
+Molecules (atoms + bonds), social networks, road maps, power grids, IoT device networks, citation graphs: the relationships carry information. A GNN updates each node using messages from its neighbours.
+
+<GNNViz />
+
+<Diagram
+  title="One message-passing layer"
+  height={200}
+  steps={[
+    { text: "Each node has a feature vector (e.g. atom type, sensor readings).", active: ["h"] },
+    { text: "Message: each neighbour sends a transformed copy of its features.", active: ["h", "msg"] },
+    { text: "Aggregate: sum, mean or attention-weighted combination of incoming messages (order-independent).", active: ["msg", "agg"] },
+    { text: "Update: combine with the node's own features through a small neural net. After k layers, a node knows its k-hop neighbourhood.", active: ["agg", "upd"] }
+  ]}
+  nodes={[
+    { id: "h", label: "Node features h_v", x: 0, y: 60, kind: "data", detail: "" },
+    { id: "msg", label: "Messages W·h_u", x: 180, y: 60, kind: "model", detail: "From each neighbour u." },
+    { id: "agg", label: "Aggregate (mean/sum)", x: 360, y: 60, kind: "model", detail: "Permutation invariant." },
+    { id: "upd", label: "Update h_v ← σ(…)", x: 560, y: 60, kind: "model", detail: "GCN, GraphSAGE, GAT are variations of this." }
+  ]}
+  edges={[["h", "msg"], ["msg", "agg"], ["agg", "upd"]]}
+/>
+
+<CodeCell
+  title="A 2-layer GCN for node classification (NumPy, karate-club-style graph)"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+# two communities of 10 nodes, dense inside, a few links between
+n = 20; A = np.zeros((n, n))
+for i in range(n):
+    for j in range(i + 1, n):
+        same = (i < 10) == (j < 10)
+        if rng.random() < (0.5 if same else 0.04): A[i, j] = A[j, i] = 1
+labels = (np.arange(n) >= 10).astype(int)
+A_hat = A + np.eye(n); Dinv = np.diag(1 / np.sqrt(A_hat.sum(1))); S = Dinv @ A_hat @ Dinv   # normalized adjacency
+X = np.eye(n)                                   # no features: identity, so structure is all we have
+train = np.array([0, 1, 10, 11])                # only 4 labelled nodes!
+W1 = rng.normal(0, .5, (n, 8)); W2 = rng.normal(0, .5, (8, 2))
+for step in range(300):
+    H = np.maximum(0, S @ X @ W1); Z = S @ H @ W2
+    P = np.exp(Z - Z.max(1, keepdims=True)); P /= P.sum(1, keepdims=True)
+    G = P.copy(); G[train, labels[train]] -= 1; mask = np.zeros((n, 1)); mask[train] = 1; G *= mask / len(train)
+    gW2 = (S @ H).T @ G; dH = (S.T @ G @ W2.T) * (H > 0); gW1 = (S @ X).T @ dH
+    W1 -= 0.5 * gW1; W2 -= 0.5 * gW2
+pred = P.argmax(1)
+print("accuracy on the 16 unlabelled nodes:", (pred[~np.isin(np.arange(n), train)] == labels[~np.isin(np.arange(n), train)]).mean())`}
+/>
+
+## Try it live: message passing
+
+<MessagePassingLab />
+
+<BreakIt title="Over-smooth it">
+
+In the playground set layers to 12 with low self-weight: every node converges to the same value, erasing the differences you need for classification. That's **over-smoothing**, which is why most GNNs use only 2–4 layers (plus residuals or attention).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="After 3 message-passing layers, a node's representation depends on…"
+  options={["Only itself", "Nodes up to 3 hops away", "The whole graph always", "Only its direct neighbours"]}
+  answer={1}
+  explain="Each layer extends the receptive field by one hop."
+/>
+
+<Quiz
+  id="q2"
+  question="Why must the aggregation be permutation-invariant (sum, mean, max)?"
+  options={["It makes the computation faster", "Neighbours are unordered", "It reduces memory use", "GPUs require symmetric inputs"]}
+  answer={1}
+  explain="A molecule is the same molecule however you number its atoms."
+/>
+
+<Innovate>
+
+Model a network of IoT sensors as a graph (edges between nearby sensors). How could a GNN help detect a faulty sensor? (Hint: compare each node's reading to what its neighbours predict.) Sketch the node features, edges and training target.
+
+</Innovate>

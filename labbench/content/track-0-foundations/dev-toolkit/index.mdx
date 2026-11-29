@@ -1,0 +1,106 @@
+---
+id: dev-toolkit
+title: "Your local toolkit: Python, environments, Git, notebooks"
+track: "Track 0: Foundations"
+order: 8
+level: beginner
+tier: 2
+est_minutes: 40
+prereqs: [python-basics]
+objectives:
+  - Set up an isolated Python environment for ML on Windows
+  - Install packages reproducibly and track code with Git
+  - Know when to use notebooks vs scripts
+---
+
+## 1. Why environments matter
+
+Different projects need different library versions. A **virtual environment** is a private folder of packages per project, so upgrading PyTorch for one project never breaks another.
+
+<Diagram
+  title="A reproducible local ML setup"
+  height={230}
+  steps={[
+    { text: "Install Python 3.11 or newer once (python.org or winget install Python.Python.3.12).", active: ["py"] },
+    { text: "Create a virtual environment inside your project folder: python -m venv .venv, then activate it.", active: ["py", "venv"] },
+    { text: "Install exact versions from requirements.txt so anyone (including future you) gets the same setup.", active: ["venv", "req"] },
+    { text: "Track your code (not data or the .venv folder) with Git, and commit small, described changes.", active: ["git"] },
+    { text: "Explore in notebooks; move stable code into .py files that you can test and import.", active: ["nb", "scripts"] }
+  ]}
+  nodes={[
+    { id: "py", label: "Python 3.11+", x: 0, y: 0, kind: "hw", detail: "The interpreter. Check with: python --version" },
+    { id: "venv", label: ".venv (per project)", x: 220, y: 0, kind: "app", detail: "python -m venv .venv  then  .venv\\Scripts\\Activate.ps1" },
+    { id: "req", label: "requirements.txt", x: 440, y: 0, kind: "data", detail: "pip install -r requirements.txt   (pin versions like numpy==2.1.3)" },
+    { id: "git", label: "Git repository", x: 0, y: 120, kind: "data", detail: "git init, git add, git commit -m 'message'. Add .venv and data/ to .gitignore." },
+    { id: "nb", label: "Notebooks", x: 220, y: 120, kind: "app", detail: "Jupyter / VS Code notebooks for exploration and plots." },
+    { id: "scripts", label: "Scripts and modules", x: 440, y: 120, kind: "app", detail: "train.py, data.py: reusable, testable, runnable from the command line." }
+  ]}
+  edges={[["py", "venv"], ["venv", "req"], ["git", "nb"], ["nb", "scripts"]]}
+/>
+
+## 2. Set it up (checklist)
+
+<ChecklistLab
+  id="setup"
+  title="Local setup checklist (Windows)"
+  items={[
+    { text: "Install Python 3.11+ and tick 'Add to PATH'", hint: "Your machine currently has an older Python; the LabBench server needs 3.11+." },
+    { text: "Create a project folder and run: python -m venv .venv" },
+    { text: "Activate it: .venv\\Scripts\\Activate.ps1 (allow scripts with Set-ExecutionPolicy -Scope CurrentUser RemoteSigned if blocked)" },
+    { text: "pip install numpy pandas scikit-learn matplotlib jupyter" },
+    { text: "pip freeze > requirements.txt" },
+    { text: "Install Git and run git init; create a .gitignore containing .venv/ and data/" },
+    { text: "Install VS Code with the Python and Jupyter extensions" },
+    { text: "Optional: install Ollama for local LLMs (Track 4)" },
+    { text: "Run the LabBench Doctor page and fix anything red" }
+  ]}
+/>
+
+<CodeCell
+  title="What is this Python? (runs in the browser)"
+  code={`import sys, platform
+print("Python", sys.version.split()[0], "on", platform.system() or "browser (WebAssembly)")
+import numpy, importlib
+for pkg in ["numpy", "pandas", "sklearn", "matplotlib"]:
+    try:
+        m = importlib.import_module(pkg)
+        print(f"{pkg:12s} {getattr(m, '__version__', '?')}")
+    except ImportError:
+        print(f"{pkg:12s} not loaded yet (loads on first import)")`}
+/>
+
+<Callout kind="tip" title="Notebook or script?">
+Notebooks are great for exploring, plotting and teaching. But hidden state (cells run out of order) causes bugs that are hard to reproduce. Once something works, move it into a function in a `.py` file and import it.
+</Callout>
+
+## Try it live: dependency conflicts
+
+<EnvLab />
+
+<BreakIt title="Dependency hell, on purpose">
+
+Imagine two projects: one needs `numpy 1.26`, the other `numpy 2.x`. Install both into the global Python and one breaks. Try it mentally, then notice that per-project `.venv` folders make the problem disappear. Also try: delete `.venv`, recreate it, and `pip install -r requirements.txt`. If your project still runs, it is reproducible.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which files should NOT be committed to Git?"
+  options={["train.py, the training script", "requirements.txt, the dependency list", "The .venv folder", "README.md, the project notes"]}
+  answer={2}
+  explain="Environments are rebuilt from requirements.txt, and large data belongs in storage (or DVC/LFS), not in Git history."
+/>
+
+<Quiz
+  id="q2"
+  question="Why pin exact versions in requirements.txt?"
+  options={["It makes code faster", "Reproducible results", "Git requires it", "To use less disk space"]}
+  answer={1}
+  explain="Libraries change behaviour between versions. Pinning makes experiments reproducible."
+/>
+
+<Innovate>
+
+Create a tiny project: a folder with `.venv`, `requirements.txt`, a `stats.py` module containing your `summary()` function from the Python lesson, and a notebook that imports it. Commit it with Git. You now have the skeleton of every ML project you will build.
+
+</Innovate>

@@ -1,0 +1,140 @@
+---
+id: cnns
+title: Convolutional neural networks
+track: "Track 2: Deep Learning"
+order: 8
+level: intermediate
+tier: 1
+est_minutes: 50
+prereqs: [mlp-and-activations, linear-algebra]
+objectives:
+  - Compute a convolution by hand and understand stride, padding and pooling
+  - Explain weight sharing and why CNNs need far fewer parameters than dense nets
+  - Design a CNN, compute its shapes and parameters, and train one
+---
+
+## 1. A filter that slides
+
+A convolution slides a small grid of weights (a kernel) over the image. At each position it computes a dot product: high where the image looks like the kernel. The same kernel is used everywhere (**weight sharing**), so an edge detector works anywhere in the image.
+
+<ConvViz />
+
+<Diagram
+  title="A typical CNN"
+  height={220}
+  steps={[
+    { text: "Input image: height × width × colour channels.", active: ["img"] },
+    { text: "Early conv layers learn edges and colour blobs.", active: ["img", "c1"] },
+    { text: "Pooling halves the resolution, keeping the strongest responses and giving some shift tolerance.", active: ["c1", "p1"] },
+    { text: "Deeper layers combine edges into textures, parts (eyes, wheels) and objects. Their receptive field covers more of the image.", active: ["p1", "c2"] },
+    { text: "Flatten (or global average pool) and a dense layer produce class scores.", active: ["c2", "fc"] }
+  ]}
+  nodes={[
+    { id: "img", label: "Image 32×32×3", x: 0, y: 60, kind: "data", detail: "3,072 numbers." },
+    { id: "c1", label: "Conv 3×3, 16 filters", x: 170, y: 60, kind: "model", detail: "Only 3·3·3·16 + 16 = 448 parameters." },
+    { id: "p1", label: "MaxPool 2×2", x: 340, y: 60, kind: "model", detail: "16×16×16." },
+    { id: "c2", label: "Conv 3×3, 32 filters", x: 510, y: 60, kind: "model", detail: "Builds on the previous features." },
+    { id: "fc", label: "Dense → classes", x: 680, y: 60, kind: "loss", detail: "Softmax over e.g. 10 classes." }
+  ]}
+  edges={[["img", "c1"], ["c1", "p1"], ["p1", "c2"], ["c2", "fc"]]}
+/>
+
+## 2. Design one: shapes and parameter counts
+
+<ArchitectureBuilderLab />
+
+<FormulaLab
+  title="Why weight sharing matters"
+  inputs={[
+    { id: "h", label: "Image size (pixels per side)", min: 16, max: 512, step: 16, value: 224 },
+    { id: "c", label: "Input channels", min: 1, max: 3, step: 1, value: 3 },
+    { id: "f", label: "Filters / output units", min: 8, max: 256, step: 8, value: 64 }
+  ]}
+  compute={(v) => {
+    const dense = v.h * v.h * v.c * v.f;
+    const conv = 3 * 3 * v.c * v.f + v.f;
+    return {
+      outputs: [
+        { label: "Dense layer params (to f units)", value: dense, digits: 0 },
+        { label: "3×3 conv params (f filters)", value: conv, digits: 0 },
+        { label: "Ratio", value: dense / conv, digits: 0, unit: "×" }
+      ],
+      note: "A dense layer connects every pixel to every unit; a conv layer reuses one small kernel everywhere."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Train a small CNN on handwritten digits (browser, sklearn digits 8×8)"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+X, y = load_digits(return_X_y=True); X = X.reshape(-1, 8, 8) / 16.0
+rng = np.random.default_rng(0)
+K = rng.normal(0, 0.3, (8, 3, 3))                      # 8 learnable 3x3 filters
+W = rng.normal(0, 0.05, (8 * 6 * 6, 10)); b = np.zeros(10)
+def conv(img):                                          # valid conv: 8x8 -> 6x6 per filter
+    out = np.empty((8, 6, 6))
+    for i in range(6):
+        for j in range(6):
+            out[:, i, j] = (K * img[i:i+3, j:j+3]).sum(axis=(1, 2))
+    return out
+tr, te = np.arange(1400), np.arange(1400, 1797)
+for epoch in range(3):
+    for n in rng.permutation(tr):
+        f = conv(X[n]); a = np.maximum(f, 0); z = a.ravel() @ W + b
+        p = np.exp(z - z.max()); p /= p.sum(); p[y[n]] -= 1          # softmax grad
+        gA = (W @ p).reshape(8, 6, 6) * (f > 0)
+        W -= 0.01 * np.outer(a.ravel(), p); b -= 0.01 * p
+        for i in range(6):
+            for j in range(6):
+                K -= 0.01 * gA[:, i, j][:, None, None] * X[n][i:i+3, j:j+3]
+    acc = np.mean([np.argmax(np.maximum(conv(X[n]), 0).ravel() @ W + b) == y[n] for n in te])
+    print(f"epoch {epoch + 1}: test accuracy {acc:.3f}")`}
+/>
+
+<CodeCell
+  title="The same idea at real scale with PyTorch (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn
+from sklearn.datasets import load_digits
+X, y = load_digits(return_X_y=True)
+X = torch.tensor(X, dtype=torch.float32).view(-1, 1, 8, 8) / 16; y = torch.tensor(y)
+net = nn.Sequential(nn.Conv2d(1, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                    nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.Flatten(), nn.Linear(32 * 4 * 4, 10))
+opt = torch.optim.Adam(net.parameters(), 1e-3)
+for epoch in range(15):
+    loss = nn.functional.cross_entropy(net(X[:1400]), y[:1400]); opt.zero_grad(); loss.backward(); opt.step()
+print("test acc:", (net(X[1400:]).argmax(1) == y[1400:]).float().mean().item())`}
+/>
+
+## Try it live: convolution arithmetic
+
+<ConvShapeLab />
+
+<BreakIt title="Shapes that don't fit">
+
+In the architecture builder, delete the **Flatten** layer: the Linear layer turns red because it receives an image, not a vector. Then set a Conv kernel larger than the image. Shape errors are the #1 runtime error in deep learning; the builder computes them before you write code.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A 32×32 input, 3×3 kernel, stride 1, padding 1. Output size?"
+  options={["30×30", "32×32", "16×16", "34×34"]}
+  answer={1}
+  explain="(32 + 2·1 − 3)/1 + 1 = 32. 'Same' padding keeps the size."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do CNNs generalize better than dense nets on images?"
+  options={["They have more parameters", "Weight sharing and locality", "They don't use gradients", "They skip activation functions"]}
+  answer={1}
+  explain="This inductive bias (translation equivariance) means far fewer parameters and less data to learn the same thing."
+/>
+
+<Innovate>
+
+In the convolution playground, design your own kernel that responds only to the diagonal image and ignores the square. Then think: a trained CNN learns thousands of such kernels automatically. How might you visualize what a learned first-layer filter detects? (Answer: plot the kernel weights as an image.)
+
+</Innovate>

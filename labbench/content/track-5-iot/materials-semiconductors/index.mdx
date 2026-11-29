@@ -1,0 +1,77 @@
+---
+id: materials-semiconductors
+title: "Materials: conductors, insulators, semiconductors"
+track: "Track 5: IoT"
+order: 1
+level: beginner
+tier: 1
+est_minutes: 35
+objectives:
+  - Explain conduction with energy bands and free electrons
+  - Describe how doping creates N-type and P-type silicon
+  - Connect the PN junction to diodes, LEDs, solar cells and transistors
+---
+
+## 1. Why copper conducts and glass doesn't
+
+Electric current is moving charge. In metals, outer electrons are free to roam. In insulators they're locked to atoms. Semiconductors sit in between, and the clever part is that we can *control* how many charges are free.
+
+<ThreeWays
+  eli5={<p>Imagine electrons as people in a building. In a metal, everyone is already in the open hallway and can walk around. In an insulator, everyone is locked in rooms on a floor far below the hallway. In a semiconductor, the hallway is just one short staircase away: a little heat, light or an added "helper" atom lets some people get into the hallway.</p>}
+  practitioner={<p>Silicon has a 1.12 eV band gap. Pure silicon barely conducts at room temperature; adding about one phosphorus atom per million silicon atoms (N-type) or boron (P-type) raises conductivity by orders of magnitude. Every chip is built by patterning such doped regions.</p>}
+  math={<p>Intrinsic carrier density scales like n ∝ T^(3/2)·exp(−E_g / 2kT). At 300 K, kT ≈ 0.026 eV, so a 1.12 eV gap gives few carriers; a 5.5 eV gap (diamond) gives essentially none. Photon energy E = hc/λ ≈ 1240/λ(nm) eV links the gap to LED colour.</p>}
+/>
+
+<BandGapViz />
+
+<Diagram
+  title="From sand to chips"
+  height={230}
+  steps={[
+    { text: "Purify silicon from sand into a single crystal.", active: ["si"] },
+    { text: "Dope regions: phosphorus → N-type (extra electrons), boron → P-type (holes).", active: ["si", "n", "p"] },
+    { text: "Where P meets N, carriers diffuse and leave a depletion zone with a built-in voltage (~0.6 V in silicon): a one-way valve, the diode.", active: ["n", "p", "pn"] },
+    { text: "Combine junctions: a transistor (NPN, or a MOSFET) uses a small control signal to switch a larger current. Billions of them make a microcontroller.", active: ["pn", "tr", "chip"] }
+  ]}
+  nodes={[
+    { id: "si", label: "Pure silicon crystal", x: 0, y: 60, kind: "hw", detail: "Each atom shares 4 electrons with neighbours." },
+    { id: "n", label: "N-type", x: 200, y: 0, kind: "hw", detail: "Free electrons carry current." },
+    { id: "p", label: "P-type", x: 200, y: 120, kind: "hw", detail: "Holes (missing electrons) carry current." },
+    { id: "pn", label: "PN junction = diode", x: 400, y: 60, kind: "hw", detail: "Current flows P → N only. LEDs emit light when electrons cross and drop the gap energy." },
+    { id: "tr", label: "Transistor", x: 600, y: 0, kind: "hw", detail: "A switch controlled by voltage or current." },
+    { id: "chip", label: "Integrated circuit", x: 600, y: 120, kind: "hw", detail: "ESP32: hundreds of millions of transistors." }
+  ]}
+  edges={[["si", "n"], ["si", "p"], ["n", "pn"], ["p", "pn"], ["pn", "tr"], ["tr", "chip"]]}
+/>
+
+## Try it live: where a diode settles
+
+<DiodeLoadLine />
+
+<BreakIt title="Heat it up">
+
+Set the material to **Silicon** and push temperature to 600 K: free electrons multiply, so a "switch" that should be off starts leaking. This is why electronics have maximum operating temperatures and why hot chips throttle. Then pick **Germanium** (smaller gap): it leaks even at room temperature, one reason silicon won.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="An LED made from a material with a 2.26 eV band gap emits light of about…"
+  options={["1240 nm (infrared)", "549 nm (green)", "300 nm (UV)", "No light"]}
+  answer={1}
+  explain="λ ≈ 1240 / 2.26 ≈ 549 nm: green. Bigger gap → bluer light; this is why blue LEDs needed gallium nitride."
+/>
+
+<Quiz
+  id="q2"
+  question="What does adding phosphorus to silicon do?"
+  options={["It becomes an insulator", "Adds free electrons (N-type)", "It gains holes (P-type)", "It melts at room temperature"]}
+  answer={1}
+  explain="Phosphorus has 5 outer electrons; one is left over and free to move."
+/>
+
+<Innovate>
+
+A solar cell is an LED run backwards: photons with energy above the gap free electrons at a PN junction. Using the band-gap lab, explain why silicon cells can't use infrared light longer than ~1100 nm, and why "tandem" cells stack materials with different gaps.
+
+</Innovate>

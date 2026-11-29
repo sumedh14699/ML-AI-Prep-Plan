@@ -1,0 +1,120 @@
+---
+id: mqtt
+title: "MQTT: the language of IoT telemetry"
+track: "Track 5: IoT"
+order: 17
+level: intermediate
+tier: 1
+est_minutes: 45
+prereqs: [networking-basics]
+objectives:
+  - Publish and subscribe through a broker with topics and wildcards
+  - Choose QoS levels and use retained messages and last-will
+  - Run a local broker and connect Python and MicroPython clients
+---
+
+## 1. Publish, subscribe, decouple
+
+Devices don't talk to each other directly. They **publish** messages to named **topics** on a **broker**, and anything **subscribed** to matching topics receives them. Add a new dashboard or logger without touching the sensors.
+
+<MQTTSim />
+
+<Diagram
+  title="MQTT features you'll use"
+  height={230}
+  nodes={[
+    { id: "topic", label: "Topics", x: 0, y: 0, kind: "data", detail: "Hierarchical strings: site/greenhouse1/zone2/soil. Design them like folder paths." },
+    { id: "wild", label: "Wildcards", x: 220, y: 0, kind: "data", detail: "+ = one level (site/+/zone2/soil), # = everything below (site/#). Subscribers only." },
+    { id: "qos", label: "QoS 0 / 1 / 2", x: 440, y: 0, kind: "net", detail: "0: at most once. 1: at least once (may duplicate). 2: exactly once (slowest)." },
+    { id: "ret", label: "Retained messages", x: 0, y: 120, kind: "data", detail: "Broker keeps the last value so new subscribers get the current state immediately." },
+    { id: "lwt", label: "Last will", x: 220, y: 120, kind: "net", detail: "Message the broker publishes if a device disconnects unexpectedly: 'device42/status = offline'." },
+    { id: "sec", label: "Security", x: 440, y: 120, kind: "hw", detail: "Username/password or certificates, TLS on port 8883, per-topic access control." }
+  ]}
+  edges={[["topic","wild","filter with"],["topic","qos","delivery guarantee"],["topic","ret","last value kept"],["ret","lwt","state on connect and on death"],["qos","sec","then lock it down"]]}
+/>
+
+<CodeCell
+  title="Topic matching rules, as code"
+  code={`def matches(filter_, topic):
+    f, t = filter_.split("/"), topic.split("/")
+    for i, part in enumerate(f):
+        if part == "#": return True
+        if i >= len(t) or (part != "+" and part != t[i]): return False
+    return len(f) == len(t)
+tests = [("home/+/temperature", "home/kitchen/temperature"), ("home/+/temperature", "home/kitchen/oven/temperature"),
+         ("home/#", "home/garage/door"), ("home/kitchen/#", "home/kitchen"), ("+/+/humidity", "office/desk/humidity")]
+for f, t in tests:
+    print(f"{f:22s} vs {t:32s} -> {matches(f, t)}")`}
+/>
+
+<CodeCell
+  title="Real MQTT with a local Mosquitto broker (local server)"
+  runtime="server"
+  code={`# 1) Install Mosquitto (mosquitto.org) and start it, or:  docker run -p 1883:1883 eclipse-mosquitto
+# 2) pip install paho-mqtt
+import json, time, paho.mqtt.client as mqtt
+got = []
+def on_message(c, u, msg):
+    got.append((msg.topic, msg.payload.decode()))
+sub = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2); sub.on_message = on_message
+try:
+    sub.connect("127.0.0.1", 1883)
+except ConnectionRefusedError:
+    raise SystemExit("No MQTT broker on 127.0.0.1:1883. Start Mosquitto first (see labs/mqtt/README.md), then run this cell again.")
+sub.subscribe("greenhouse/+/telemetry", qos=1); sub.loop_start()
+pub = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+pub.will_set("greenhouse/zone1/status", "offline", retain=True)
+pub.connect("127.0.0.1", 1883); pub.loop_start()
+pub.publish("greenhouse/zone1/status", "online", retain=True)
+for i in range(3):
+    pub.publish("greenhouse/zone1/telemetry", json.dumps({"t": 22.5 + i, "soil": 41 - i}), qos=1)
+    time.sleep(0.3)
+time.sleep(0.5); print(got)`}
+/>
+
+<CodeCell
+  title="The same from an ESP32 in MicroPython (reference; runs on real hardware)"
+  code={`# from umqtt.simple import MQTTClient       # built into ESP32 MicroPython
+# import network, time, json
+# wlan = network.WLAN(network.STA_IF); wlan.active(True); wlan.connect("SSID", "PASSWORD")
+# while not wlan.isconnected(): time.sleep(0.2)
+# c = MQTTClient("zone1", "192.168.1.10")    # your PC's LAN IP running Mosquitto
+# c.set_last_will("greenhouse/zone1/status", "offline", retain=True)
+# c.connect(); c.publish(b"greenhouse/zone1/status", b"online", retain=True)
+# while True:
+#     c.publish(b"greenhouse/zone1/telemetry", json.dumps({"t": 22.5}).encode())
+#     time.sleep(30)
+print("Topic design tip: <site>/<area>/<device>/<measurement>, lowercase, no spaces, no leading slash")`}
+/>
+
+## Try it live: topic filters
+
+<MqttTopicLab />
+
+<BreakIt title="Lose and duplicate messages">
+
+In the simulator, set packet loss to 0.5. Publish several times with QoS 0: some subscribers miss messages. With QoS 1, everything arrives but sometimes twice, so your code must tolerate duplicates (e.g. include a timestamp or sequence number). Then subscribe a new client after publishing a retained value: it gets the last state instantly.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A dashboard subscribes to 'farm/+/temp'. Which topic does it receive?"
+  options={["farm/temp", "farm/field3/temp", "farm/field3/north/temp", "office/field3/temp"]}
+  answer={1}
+  explain="+ matches exactly one level."
+/>
+
+<Quiz
+  id="q2"
+  question="How can a dashboard know a battery sensor died?"
+  options={["It can't tell", "A last-will message from the broker", "Using QoS 2 delivery", "Retained messages alone"]}
+  answer={1}
+  explain="Last will + a retained 'online' status gives reliable presence tracking."
+/>
+
+<Innovate>
+
+Design the full topic tree for your greenhouse: telemetry, commands (pump on/off), status, and alerts. Decide which messages are retained, their QoS, and which devices may publish to which topics (access control).
+
+</Innovate>

@@ -1,0 +1,87 @@
+---
+id: decision-trees
+title: Decision trees
+track: "Track 1: Classical ML"
+order: 8
+level: beginner
+tier: 1
+est_minutes: 30
+prereqs: [bias-variance]
+objectives:
+  - Explain how a tree chooses splits using Gini impurity
+  - Read a learned tree as human rules
+  - Control overfitting with depth and minimum leaf size
+---
+
+## 1. Twenty questions, learned from data
+
+A decision tree asks yes/no questions about features until it reaches a leaf with a prediction. Each split is chosen to make the groups below it as "pure" as possible.
+
+<Diagram
+  title="How a tree picks one split"
+  height={210}
+  steps={[
+    { text: "Start with all training points in one node.", active: ["all"] },
+    { text: "Try every feature and every threshold between sorted values.", active: ["all", "try"] },
+    { text: "Score each candidate by the weighted Gini impurity of the two children: 1 − p² − (1−p)². Pure = 0, 50/50 = 0.5.", active: ["try", "score"] },
+    { text: "Keep the best split, then repeat recursively on each child until a stopping rule (depth, leaf size, purity).", active: ["score", "rec"] }
+  ]}
+  nodes={[
+    { id: "all", label: "All data", x: 0, y: 60, kind: "data", detail: "e.g. 200 points, 50% orange." },
+    { id: "try", label: "Candidate splits", x: 170, y: 60, kind: "model", detail: "x < t or y < t for many t." },
+    { id: "score", label: "Gini of children", x: 360, y: 60, kind: "loss", detail: "Lower is better." },
+    { id: "rec", label: "Recurse", x: 540, y: 60, kind: "model", detail: "Greedy: each split is locally best; the tree is not globally optimal." }
+  ]}
+  edges={[["all", "try"], ["try", "score"], ["score", "rec"]]}
+/>
+
+## 2. Grow a tree
+
+Pick **Decision tree**, change the max depth, and read the learned rules below the plot. Notice the boundary is made of axis-aligned rectangles.
+
+<ClassifierLab dataset="moons" model="tree" models={["tree"]} />
+
+<TreeDepthLab />
+
+<CodeCell
+  title="A readable tree on real data"
+  code={`from sklearn.datasets import load_iris
+from sklearn.tree import DecisionTreeClassifier, export_text
+X, y = load_iris(return_X_y=True)
+names = ["sepal_len", "sepal_wid", "petal_len", "petal_wid"]
+tree = DecisionTreeClassifier(max_depth=2, random_state=0).fit(X, y)
+print(export_text(tree, feature_names=names))
+print("feature importances:", dict(zip(names, tree.feature_importances_.round(2))))`}
+/>
+
+## Try it live: choosing a split
+
+<GiniSplitLab />
+
+<BreakIt title="Memorize the noise">
+
+Set noise to 0.35, max depth 12. Train accuracy hits ~100% while test accuracy drops; the plot fills with tiny rectangles fitted around individual noisy points. Then try depth 3. A deep tree has low bias and very high variance, which is exactly what random forests fix next.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A node contains 50 orange and 50 teal points. Its Gini impurity is…"
+  options={["0", "0.25", "0.5", "1"]}
+  answer={2}
+  explain="1 − 0.5² − 0.5² = 0.5, the maximum for two classes."
+/>
+
+<Quiz
+  id="q2"
+  question="Why are decision trees popular in regulated industries?"
+  options={["They are always most accurate", "Their rules are readable", "They need no data", "They are deep learning"]}
+  answer={1}
+  explain="A shallow tree is a flowchart people can audit. Accuracy usually improves by combining many trees, at the cost of readability."
+/>
+
+<Innovate>
+
+Trees split on one feature at a time. On the **linear** dataset (diagonal boundary), how many splits does a tree need to approximate it? Add a feature x − y in your head: one split would then suffice. This is why feature engineering still matters for trees.
+
+</Innovate>

@@ -1,0 +1,131 @@
+---
+id: rag
+title: "Retrieval-augmented generation (RAG)"
+track: "Track 4: AI Applications"
+order: 3
+level: intermediate
+tier: 2
+est_minutes: 60
+prereqs: [embeddings, prompting]
+objectives:
+  - "Build every RAG stage: load, chunk, embed, index, retrieve, prompt, generate"
+  - Compare keyword (TF-IDF/BM25) and semantic (embedding) retrieval
+  - Make answers grounded and cited, and know when RAG fails
+---
+
+## 1. Give the model the right pages at question time
+
+LLMs don't know your private documents and may be out of date. RAG retrieves relevant passages and puts them in the prompt, so the model answers from evidence and can cite it.
+
+<Diagram
+  title="The RAG pipeline"
+  height={260}
+  steps={[
+    { text: "Offline: load documents (PDF, web pages, manuals) and split them into chunks.", active: ["docs", "chunk"] },
+    { text: "Embed each chunk into a vector and store it in a vector index (LanceDB, Chroma, FAISS).", active: ["chunk", "embed", "index"] },
+    { text: "Online: embed the user's question with the same model.", active: ["q", "embed"] },
+    { text: "Retrieve the top-k most similar chunks (optionally combine with keyword search and rerank).", active: ["index", "ret"] },
+    { text: "Build a prompt: instructions + retrieved chunks with source labels + the question.", active: ["ret", "prompt"] },
+    { text: "The LLM answers using only that context and cites sources.", active: ["prompt", "llm", "ans"] }
+  ]}
+  nodes={[
+    { id: "docs", label: "Documents", x: 0, y: 0, kind: "data", detail: "Your manuals, notes, wiki." },
+    { id: "chunk", label: "Chunker", x: 170, y: 0, kind: "model", detail: "200–500 tokens with overlap." },
+    { id: "embed", label: "Embedding model", x: 340, y: 60, kind: "model", detail: "e.g. nomic-embed-text via Ollama." },
+    { id: "index", label: "Vector index", x: 510, y: 0, kind: "data", detail: "Stores vectors + text + metadata." },
+    { id: "q", label: "Question", x: 170, y: 130, kind: "app", detail: "" },
+    { id: "ret", label: "Top-k retrieval", x: 680, y: 60, kind: "model", detail: "Cosine similarity (+ BM25, reranker)." },
+    { id: "prompt", label: "Augmented prompt", x: 510, y: 180, kind: "data", detail: "" },
+    { id: "llm", label: "Local LLM", x: 680, y: 180, kind: "model", detail: "" },
+    { id: "ans", label: "Cited answer", x: 850, y: 180, kind: "app", detail: "" }
+  ]}
+  edges={[["docs", "chunk"], ["chunk", "embed"], ["embed", "index"], ["q", "embed"], ["index", "ret"], ["ret", "prompt"], ["prompt", "llm"], ["llm", "ans"]]}
+/>
+
+## 2. Build it stage by stage
+
+Go through the tabs in order. Try questions using **different words** than the documents (e.g. "credentials" instead of "password") with TF-IDF, then with embeddings if Ollama is installed.
+
+<RAGLab />
+
+<CodeCell
+  title="A complete local RAG app in ~40 lines (local server + Ollama + LanceDB)"
+  runtime="server"
+  code={`import requests, lancedb, re
+OLLAMA = "http://127.0.0.1:11434"
+def pick_model(prefer=("llama3.2:1b", "qwen2.5:1.5b", "llama3.2:3b", "qwen2.5:7b"), embed=False):
+    """Use a preferred model if installed, otherwise the smallest suitable one."""
+    models = requests.get("http://127.0.0.1:11434/api/tags", timeout=5).json().get("models", [])
+    names = {m["name"]: m.get("size", 0) for m in models if ("embed" in m["name"]) == embed}
+    for p in prefer:
+        if p in names:
+            return p
+    if not names:
+        raise SystemExit("No suitable Ollama model installed. Run: ollama pull " + ("nomic-embed-text" if embed else "llama3.2:1b"))
+    return min(names, key=names.get)
+EMBED = pick_model(("nomic-embed-text", "mxbai-embed-large"), embed=True)
+CHAT = pick_model()
+print("embedding model:", EMBED, "| chat model:", CHAT)
+def embed(texts):
+    return requests.post(f"{OLLAMA}/api/embed", json={"model": EMBED, "input": texts}).json()["embeddings"]
+docs = {"manual.txt": "The pump relay is on GPIO 26. Never run the pump for more than 20 seconds. Hold BOOT for five seconds to reset.",
+        "faq.txt": "Two red blinks: sensor not found. Three red blinks: wrong Wi-Fi password. Warranty is one year, excluding water damage."}
+def chunks(text, size=25, overlap=8):
+    w = text.split(); step = size - overlap
+    return [" ".join(w[i:i + size]) for i in range(0, max(1, len(w) - overlap), step)]
+rows = [{"source": name, "text": c} for name, t in docs.items() for c in chunks(t)]
+for r, v in zip(rows, embed([r["text"] for r in rows])): r["vector"] = v
+db = lancedb.connect("./.lancedb"); table = db.create_table("docs", rows, mode="overwrite")
+def answer(q, k=3, model=CHAT):
+    hits = table.search(embed([q])[0]).limit(k).to_list()
+    context = "\\n".join(f"[{i + 1}] ({h['source']}) {h['text']}" for i, h in enumerate(hits))
+    prompt = f"Answer ONLY from the context and cite [n]. If it's not there, say you don't know.\\n\\n{context}\\n\\nQuestion: {q}"
+    r = requests.post(f"{OLLAMA}/api/chat", json={"model": model, "stream": False, "messages": [{"role": "user", "content": prompt}], "options": {"temperature": 0}})
+    return r.json()["message"]["content"], [h["source"] for h in hits]
+print(answer("My device blinks red three times, what's wrong?"))
+print(answer("What colour is the enclosure?"))   # not in the docs: should say it doesn't know`}
+/>
+
+<Callout kind="tip" title="Making RAG good in practice">
+
+- Chunk along natural boundaries (headings, paragraphs) and keep the source title in each chunk.
+- **Hybrid search**: combine keyword (BM25) and embedding scores; names, error codes and numbers are often matched better by keywords.
+- **Rerank** the top 20 with a cross-encoder or the LLM, then keep the best 3–5.
+- Tell the model to say "I don't know" when the context doesn't contain the answer.
+- Evaluate retrieval separately from generation (next lesson).
+
+</Callout>
+
+## Try it live: chunk size and overlap
+
+<ChunkLab />
+
+<BreakIt title="Starve the model of the right chunk">
+
+1. In the chunks tab, set chunk size to 10 words with 0 overlap. Ask "How long can the pump run?" The answer gets split across two chunks and retrieval may return only half of it.
+2. Set top-k to 1 and ask a question whose answer spans two documents.
+3. Ask something not in the documents ("What colour is the case?") and check whether the model admits it doesn't know or hallucinates.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="RAG answers are wrong, but the model answers correctly when you paste the right paragraph manually. Where is the problem?"
+  options={["The LLM", "Retrieval", "The GPU", "The temperature"]}
+  answer={1}
+  explain="Debug retrieval first: look at which chunks were returned."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does keyword search sometimes beat embeddings?"
+  options={["It's always better", "It matches exact identifiers", "Embeddings can't handle English", "It uses GPUs"]}
+  answer={1}
+  explain="That's why hybrid search is the common production choice."
+/>
+
+<Innovate>
+
+Load your own documents into the RAG lab (paste notes, a manual, course notes) and write 5 test questions with known answers. Find the chunk size and k that answer all 5 correctly. Then try the same with the Python version and your PDF files (use `pypdf` to extract text).
+
+</Innovate>

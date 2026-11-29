@@ -1,0 +1,130 @@
+---
+id: local-chatbot
+title: Build a local chatbot
+track: "Track 4: AI Applications"
+order: 1
+level: beginner
+tier: 2
+est_minutes: 45
+prereqs: [tokenization-sampling]
+objectives:
+  - Run an open LLM locally with Ollama and pick a model that fits your machine
+  - Understand chat messages, system prompts, context and streaming
+  - Build a minimal chat app in Python
+---
+
+## 1. What happens when you press Send
+
+<Diagram
+  title="Anatomy of a local chat app"
+  height={240}
+  steps={[
+    { text: "The app keeps the conversation as a list of messages: system, user, assistant, user…", active: ["ui", "hist"] },
+    { text: "Every request sends the WHOLE list. The model has no memory between requests.", active: ["hist", "api"] },
+    { text: "Ollama applies the model's chat template, tokenizes, and runs prefill over all the tokens.", active: ["api", "model"] },
+    { text: "Tokens stream back one by one; the UI shows them as they arrive.", active: ["model", "ui"] },
+    { text: "When history exceeds the context window, the oldest messages must be dropped or summarized.", active: ["hist", "ctx"] }
+  ]}
+  nodes={[
+    { id: "ui", label: "Chat UI", x: 0, y: 60, kind: "app", detail: "Browser or terminal." },
+    { id: "hist", label: "Message history", x: 200, y: 0, kind: "data", detail: "[{role, content}, …]" },
+    { id: "api", label: "Ollama API :11434", x: 400, y: 60, kind: "net", detail: "POST /api/chat, streaming JSON lines." },
+    { id: "model", label: "Quantized LLM", x: 600, y: 60, kind: "model", detail: "e.g. llama3.2:1b (Q4, ~1.3 GB)." },
+    { id: "ctx", label: "Context window", x: 200, y: 130, kind: "loss", detail: "e.g. 2k–128k tokens; longer = more RAM and slower." }
+  ]}
+  edges={[["ui", "hist"], ["hist", "api"], ["api", "model"], ["model", "ui", "stream"], ["hist", "ctx"]]}
+/>
+
+## 2. Chat with a model running on your machine
+
+<LocalChatLab />
+
+<CompareLab
+  title="Small local models (approximate; check ollama.com for current sizes)"
+  columns={["Model", "Download (Q4)", "RAM needed", "Good for"]}
+  rows={[
+    ["llama3.2:1b", "~1.3 GB", "~3 GB", "Fast chat on any laptop, simple tasks"],
+    ["qwen2.5:1.5b", "~1 GB", "~3 GB", "Small, supports tool calling"],
+    ["llama3.2:3b", "~2 GB", "~5 GB", "Better quality, still fast on CPU"],
+    ["qwen2.5:7b / llama3.1:8b", "~4.7 GB", "~8 GB", "Good general assistant, tools, RAG"],
+    ["gemma2:9b", "~5.5 GB", "~10 GB", "Strong writing quality"],
+    ["nomic-embed-text", "~270 MB", "~1 GB", "Embeddings for RAG"]
+  ]}
+/>
+
+<CodeCell
+  title="A terminal chatbot in 20 lines (local server; needs Ollama running)"
+  runtime="server"
+  code={`import requests, json
+URL = "http://127.0.0.1:11434/api/chat"
+history = [{"role": "system", "content": "You are a concise assistant for a home greenhouse."}]
+def pick_model(prefer=("llama3.2:1b", "qwen2.5:1.5b", "llama3.2:3b", "qwen2.5:7b"), embed=False):
+    """Use a preferred model if installed, otherwise the smallest suitable one."""
+    models = requests.get("http://127.0.0.1:11434/api/tags", timeout=5).json().get("models", [])
+    names = {m["name"]: m.get("size", 0) for m in models if ("embed" in m["name"]) == embed}
+    for p in prefer:
+        if p in names:
+            return p
+    if not names:
+        raise SystemExit("No suitable Ollama model installed. Run: ollama pull " + ("nomic-embed-text" if embed else "llama3.2:1b"))
+    return min(names, key=names.get)
+MODEL = pick_model()
+print("using model:", MODEL)
+def ask(text, model=MODEL):
+    history.append({"role": "user", "content": text})
+    r = requests.post(URL, json={"model": model, "messages": history, "stream": True, "options": {"temperature": 0.5}}, stream=True)
+    reply = ""
+    for line in r.iter_lines():
+        if line:
+            chunk = json.loads(line)
+            reply += chunk.get("message", {}).get("content", "")
+            if chunk.get("done"):
+                print(f"[{chunk['eval_count']} tokens, {chunk['eval_count'] / (chunk['eval_duration'] / 1e9):.1f} tok/s]")
+    history.append({"role": "assistant", "content": reply})
+    return reply
+print(ask("Give me three tips for basil."))
+print(ask("Which of those matters most in winter?"))   # works because history is re-sent`}
+/>
+
+<Callout kind="tip" title="Set up once">
+
+1. Install Ollama from ollama.com (Windows installer).
+2. In PowerShell: `ollama pull llama3.2:1b` (and later `ollama pull nomic-embed-text` for RAG).
+3. Keep Ollama running in the tray. Check the **Doctor** page: it should show your models.
+4. A full starter app is in `labs/local-chatbot/` of this repository.
+
+</Callout>
+
+## Try it live: the context budget
+
+<ContextBudgetLab />
+
+<BreakIt title="Make it forget, make it ramble">
+
+1. In the chat lab, ask a question, press **Clear**, and ask a follow-up: the model has no idea what "that" refers to. Memory is just re-sent history.
+2. Set temperature to 2 and max tokens to 2048: answers drift into nonsense. Set max tokens to 16: answers get cut off mid-sentence.
+3. Paste a very long text several times: watch time-to-first-token grow (prefill cost).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="How does a chatbot 'remember' earlier messages?"
+  options={["The model updates its weights", "The app re-sends the history", "Ollama stores memories in a database automatically", "It doesn't need to"]}
+  answer={1}
+  explain="LLMs are stateless; memory is context. Long-term memory needs summaries or retrieval."
+/>
+
+<Quiz
+  id="q2"
+  question="Your laptop has 8 GB RAM. Which model is the safest choice?"
+  options={["A 70B-parameter model", "A small 4-bit model", "A 13B model in fp16", "Any model will fit"]}
+  answer={1}
+  explain="Leave room for the OS and the KV cache; use the inference calculator from Track 2."
+/>
+
+<Innovate>
+
+Add a "memory" to the Python chatbot: when history exceeds 10 messages, ask the model to summarize the oldest 6 into one system note and replace them. Test whether it still remembers facts from the start of a long conversation.
+
+</Innovate>

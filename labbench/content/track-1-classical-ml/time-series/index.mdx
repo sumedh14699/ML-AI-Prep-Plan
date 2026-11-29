@@ -1,0 +1,97 @@
+---
+id: time-series
+title: Time series and forecasting
+track: "Track 1: Classical ML"
+order: 16
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [cross-validation]
+objectives:
+  - Decompose a series into trend, seasonality and noise
+  - Beat (or fail to beat) naive baselines honestly
+  - Turn forecasting into supervised learning with lag features
+---
+
+## 1. Time changes the rules
+
+Time series break the "rows are independent" assumption. Yesterday predicts today, patterns repeat weekly, and you must never train on the future.
+
+<Diagram
+  title="Anatomy of a time series"
+  height={190}
+  nodes={[
+    { id: "t", label: "Trend", x: 0, y: 60, kind: "data", detail: "Long-term increase or decrease." },
+    { id: "s", label: "Seasonality", x: 170, y: 60, kind: "data", detail: "Repeating cycles: daily, weekly, yearly." },
+    { id: "n", label: "Noise", x: 340, y: 60, kind: "data", detail: "Unpredictable variation." },
+    { id: "y", label: "Observed = sum", x: 510, y: 60, kind: "model", detail: "Additive (or multiplicative) combination." }
+  ]}
+  edges={[["t", "y"], ["s", "y"], ["n", "y"]]}
+/>
+
+<TimeSeriesLab />
+
+## 2. Forecasting as supervised learning
+
+<CodeCell
+  title="Lag features + gradient boosting vs seasonal naive"
+  code={`import numpy as np, pandas as pd
+from sklearn.ensemble import HistGradientBoostingRegressor
+rng = np.random.default_rng(0)
+t = np.arange(730)
+y = 50 + 0.03 * t + 8 * np.sin(2 * np.pi * t / 7) + 15 * np.sin(2 * np.pi * t / 365) + rng.normal(0, 3, len(t))
+df = pd.DataFrame({"y": y})
+for lag in [1, 2, 7, 14]:
+    df[f"lag{lag}"] = df["y"].shift(lag)
+df["dow"] = t % 7
+df["roll7"] = df["y"].shift(1).rolling(7).mean()
+df = df.dropna()
+train, test = df.iloc[:-60], df.iloc[-60:]          # time-based split
+feats = [c for c in df.columns if c != "y"]
+m = HistGradientBoostingRegressor(random_state=0).fit(train[feats], train["y"])
+mae = lambda a, b: np.mean(np.abs(a - b))
+print("seasonal naive (same day last week) MAE:", round(mae(test["lag7"], test["y"]), 2))
+print("boosting with lag features MAE:          ", round(mae(m.predict(test[feats]), test["y"]), 2))
+print("note: this is a one-step-ahead forecast; multi-step forecasts are harder")`}
+/>
+
+<Callout kind="tip" title="A forecasting checklist">
+
+- Start with naive and seasonal-naive baselines. They are hard to beat.
+- Validate with rolling (walk-forward) splits, never random shuffles.
+- Only use features that would be known at prediction time (no "future" leakage via rolling windows that include today).
+- Forecast intervals, not just points: the future is uncertain.
+
+</Callout>
+
+## Try it live: smoothing versus lag
+
+<ExpSmoothLab />
+
+<BreakIt title="Leak the future">
+
+In the code, change `df["y"].shift(1).rolling(7)` to `df["y"].rolling(7)` (the window now includes today's value, the thing you are predicting). MAE drops dramatically. It's fake. In the playground, raise noise to 4 and see the fancy method lose to seasonal naive.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why is a random train/test split wrong for forecasting?"
+  options={["It is too slow", "It leaks future data", "It needs more data", "It always underfits"]}
+  answer={1}
+  explain="Neighbouring time steps are strongly correlated; random splits let information from the future leak in."
+/>
+
+<Quiz
+  id="q2"
+  question="Daily sales have a strong weekly pattern. The best simple baseline is…"
+  options={["The overall mean of all sales", "Same weekday last week", "Zero sales every day", "A random number each day"]}
+  answer={1}
+  explain="Seasonal naive captures the weekly cycle for free; any model must beat it to be worth deploying."
+/>
+
+<Innovate>
+
+Add a "holiday" feature to the code (mark a few dates and add a spike to y on them). Does boosting learn the spike? Real forecasting systems win mostly through good calendar and event features, not fancier models.
+
+</Innovate>

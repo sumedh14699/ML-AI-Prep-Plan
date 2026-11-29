@@ -1,0 +1,124 @@
+---
+id: ota-provisioning
+title: "Over-the-air updates and device provisioning"
+track: "Track 5: IoT"
+order: 22
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [iot-architecture]
+objectives:
+  - Explain A/B partitions, rollback and signed firmware
+  - Plan staged rollouts across a fleet
+  - Provision devices with unique identities and Wi-Fi credentials safely
+---
+
+## 1. Updating devices you can't touch
+
+<Diagram
+  title="A safe OTA update (A/B partitions)"
+  height={260}
+  steps={[
+    { text: "The device runs firmware v1 from partition A. Partition B is free.", active: ["a"] },
+    { text: "The server announces v2. The device downloads it into partition B while v1 keeps running.", active: ["srv", "b"] },
+    { text: "Verify: check the signature (was it really made by us?) and the hash (did it arrive intact?).", active: ["b", "verify"] },
+    { text: "Mark B as 'boot next, pending' and reboot into v2.", active: ["verify", "boot"] },
+    { text: "v2 runs self-tests (sensors OK? connects to the broker?) and marks itself valid. If it crashes or never confirms, the bootloader rolls back to A.", active: ["boot", "ok", "a"] }
+  ]}
+  nodes={[
+    { id: "srv", label: "Update server", x: 0, y: 0, kind: "net", detail: "Hosts signed images and decides who gets what." },
+    { id: "a", label: "Partition A: v1", x: 0, y: 130, kind: "hw", detail: "Known good." },
+    { id: "b", label: "Partition B: v2", x: 220, y: 60, kind: "hw", detail: "New image." },
+    { id: "verify", label: "Verify signature + hash", x: 440, y: 0, kind: "loss", detail: "Rejects tampered or corrupted images." },
+    { id: "boot", label: "Reboot into v2", x: 440, y: 130, kind: "model", detail: "" },
+    { id: "ok", label: "Self-test → confirm", x: 660, y: 60, kind: "app", detail: "Or automatic rollback." }
+  ]}
+  edges={[["srv", "b"], ["b", "verify"], ["verify", "boot"], ["boot", "ok"], ["boot", "a", "rollback"]]}
+/>
+
+<FormulaLab
+  title="Staged rollout: how many devices could a bad update brick?"
+  inputs={[
+    { id: "fleet", label: "Fleet size", min: 10, max: 100000, value: 5000, log: true },
+    { id: "bug", label: "Chance the update has a severe bug", min: 0.01, max: 0.5, step: 0.01, value: 0.1 },
+    { id: "canary", label: "First stage size (canary)", min: 0.001, max: 1, value: 0.01, log: true },
+    { id: "rollback", label: "Bricked devices that auto-rollback works for", min: 0, max: 1, step: 0.05, value: 0.9 }
+  ]}
+  compute={(v) => {
+    const exposed = Math.ceil(v.fleet * v.canary);
+    const worstAll = v.fleet * (1 - v.rollback);
+    const worstStaged = exposed * (1 - v.rollback);
+    return {
+      outputs: [
+        { label: "Devices in first stage", value: exposed, digits: 0 },
+        { label: "Expected stranded devices: all at once", value: v.bug * worstAll, digits: 1, tone: "bad" },
+        { label: "Expected stranded devices: staged", value: v.bug * worstStaged, digits: 1, tone: "ok" }
+      ],
+      note: "Ship to a small canary group, watch health metrics, then 10%, 50%, 100%. Rollback protection reduces, but never removes, the risk."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Sign and verify a firmware image (local server; uses the cryptography package)"
+  runtime="server"
+  code={`from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import hashlib
+private = Ed25519PrivateKey.generate()           # kept secret on the build machine
+public = private.public_key()                    # baked into every device's bootloader
+firmware = b"\\x7fELF...pretend firmware v2..." * 100
+signature = private.sign(firmware)
+print("sha256:", hashlib.sha256(firmware).hexdigest()[:16], "... signature bytes:", len(signature))
+def device_accepts(image, sig):
+    try:
+        public.verify(sig, image); return True
+    except Exception:
+        return False
+print("genuine image accepted:", device_accepts(firmware, signature))
+print("tampered image accepted:", device_accepts(firmware[:-1] + b"!", signature))`}
+/>
+
+<ChecklistLab
+  id="prov"
+  title="Provisioning a new device"
+  items={[
+    "Unique device ID and its own credentials or certificate (never one shared password for the whole fleet)",
+    "Wi-Fi credentials entered via a captive portal or BLE app, not hard-coded in firmware",
+    "Device registered in the server's registry with owner, location, firmware version",
+    "Default passwords disabled; debug ports locked in production",
+    "Secure boot and flash encryption enabled (ESP32 supports both)",
+    "Factory-reset procedure documented"
+  ]}
+/>
+
+## Try it live: roll out an update
+
+<OTALab />
+
+<BreakIt title="Push to everyone at once">
+
+In the rollout calculator, set the first stage to 100%: a 10% chance of a severe bug now means hundreds of devices potentially stranded, each needing a site visit. Also imagine an unsigned update channel: anyone on the network could install their own firmware on your devices.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why keep two firmware partitions?"
+  options={["It doubles the speed", "To fall back to the known-good image", "It adds storage for data", "Wi-Fi requires two partitions"]}
+  answer={1}
+  explain="A/B updates make a failed update recoverable without physical access."
+/>
+
+<Quiz
+  id="q2"
+  question="What does a firmware signature protect against?"
+  options={["Slow downloads", "Images not made by the key holder", "Bugs in the code", "Battery drain"]}
+  answer={1}
+  explain="Integrity and authenticity: but a correctly signed image can still be buggy, hence staged rollouts."
+/>
+
+<Innovate>
+
+Write the OTA plan for your plant monitor: how the device learns about updates, how it verifies them, which self-tests it runs after reboot, and your rollout stages. Then list what happens if Wi-Fi drops halfway through a download.
+
+</Innovate>

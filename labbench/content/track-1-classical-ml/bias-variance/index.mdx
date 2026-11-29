@@ -1,0 +1,91 @@
+---
+id: bias-variance
+title: Underfitting, overfitting and regularization
+track: "Track 1: Classical ML"
+order: 7
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [linear-regression, cross-validation]
+objectives:
+  - Diagnose underfitting and overfitting from train and validation error
+  - Explain the bias–variance trade-off with a picture
+  - Control complexity with regularization, more data and early stopping
+---
+
+## 1. Too simple, too complex, just right
+
+<ThreeWays
+  eli5={<p>A student who only learns "the answer is usually C" is too simple (underfits). A student who memorizes last year's exam word for word fails a new exam (overfits). You want the student who understands the subject.</p>}
+  practitioner={<p>Underfitting: train and validation errors both high. Overfitting: train error low, validation error much higher. Fixes: more capacity/features for underfitting; regularization, more data, simpler model or early stopping for overfitting.</p>}
+  math={<p>Expected test error = bias² + variance + irreducible noise. Bias: error of the average model over training sets. Variance: how much the fitted model changes between training sets. Complexity trades one for the other.</p>}
+/>
+
+<BiasVarianceLab />
+
+<Diagram
+  title="Diagnose from two numbers"
+  height={220}
+  nodes={[
+    { id: "s", label: "Compare train vs validation error", x: 200, y: 0, kind: "loss", detail: "Always look at both." },
+    { id: "u", label: "Both high → underfitting", x: 0, y: 120, kind: "model", detail: "Add features, use a bigger model, train longer, reduce regularization." },
+    { id: "o", label: "Train low, val high → overfitting", x: 260, y: 120, kind: "model", detail: "More data, augmentation, regularization (L2, dropout), simpler model, early stopping." },
+    { id: "g", label: "Both low and close → good", x: 520, y: 120, kind: "app", detail: "Check on the test set once, then ship." }
+  ]}
+  edges={[["s", "u"], ["s", "o"], ["s", "g"]]}
+/>
+
+## 2. Regularization in code
+
+<CodeCell
+  title="Ridge (L2) and Lasso (L1) on a high-degree polynomial"
+  code={`import numpy as np
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.linear_model import LinearRegression, Ridge, Lasso
+from sklearn.pipeline import make_pipeline
+rng = np.random.default_rng(0)
+x = rng.uniform(-1, 1, 25)[:, None]; y = np.sin(2.5 * x).ravel() + rng.normal(0, .25, 25)
+xt = rng.uniform(-1, 1, 500)[:, None]; yt = np.sin(2.5 * xt).ravel() + rng.normal(0, .25, 500)
+for name, reg in [("none", LinearRegression()), ("ridge α=1e-3", Ridge(1e-3)), ("lasso α=1e-3", Lasso(1e-3, max_iter=50000))]:
+    m = make_pipeline(PolynomialFeatures(15), StandardScaler(), reg).fit(x, y)
+    coefs = m[-1].coef_
+    print(f"{name:14s} test MSE {np.mean((m.predict(xt) - yt) ** 2):8.3f}   largest |w| {np.abs(coefs).max():10.1f}   zero weights {np.sum(np.abs(coefs) < 1e-6)}")`}
+/>
+
+<Callout kind="note" title="L2 vs L1">
+L2 (ridge, weight decay) shrinks all weights smoothly. L1 (lasso) pushes many weights to exactly zero, performing feature selection. In neural nets the same ideas appear as weight decay and sparsity penalties.
+</Callout>
+
+## Try it live: learning curves
+
+<LearningCurveLab />
+
+<BreakIt title="Make overfitting happen, then cure it">
+
+1. Set degree 15, 10 training points, λ = 0. The curve wiggles wildly through every point; test error explodes. Tick "Show refits": every new sample gives a completely different curve (high variance).
+2. Now raise training points to 200: the same complex model behaves. More data is the best regularizer.
+3. Back to 10 points, raise λ until the curve calms down.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Training accuracy 99%, validation 72%. First thing to try?"
+  options={["Switch to a bigger, deeper model", "More regularization or data", "Train for many more epochs", "Remove the validation set to look better"]}
+  answer={1}
+  explain="That gap is overfitting: reduce variance with regularization, simpler models, augmentation or more data."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does adding training data reduce variance?"
+  options={["It changes the model's architecture", "Fits depend less on single points", "It removes noise from the labels", "It lowers the model's bias"]}
+  answer={1}
+  explain="With more samples, random fluctuations average out, so refits on different samples agree more."
+/>
+
+<Innovate>
+
+Plot validation error against λ (the "regularization path") for degree 15 using the code: loop over λ in np.logspace(-6, 1, 20). Where is the minimum? You have just implemented hyperparameter tuning for the most important knob in classical ML.
+
+</Innovate>

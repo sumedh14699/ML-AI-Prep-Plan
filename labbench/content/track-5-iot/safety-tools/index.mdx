@@ -1,0 +1,111 @@
+---
+id: safety-tools
+title: "Breadboards, soldering, multimeters and safety"
+track: "Track 5: IoT"
+order: 5
+level: beginner
+tier: 3
+est_minutes: 35
+prereqs: [components]
+objectives:
+  - Prototype on a breadboard and measure with a multimeter
+  - Solder safely and recognize good joints
+  - "Know the real hazards: mains voltage, lithium batteries, ESD, heat"
+---
+
+## 1. The prototyping workflow
+
+<Diagram
+  title="From idea to working prototype"
+  height={220}
+  steps={[
+    { text: "Simulate first (this platform), then build on a solderless breadboard.", active: ["sim", "bb"] },
+    { text: "Power off while wiring. Double-check every connection against the schematic.", active: ["bb"] },
+    { text: "Before connecting the microcontroller, measure the supply voltage with a multimeter.", active: ["bb", "dmm"] },
+    { text: "Power on, watch for heat or smell, test one function at a time.", active: ["dmm", "test"] },
+    { text: "Once it works, move to perfboard (soldered) or a custom PCB.", active: ["test", "solder"] }
+  ]}
+  nodes={[
+    { id: "sim", label: "Simulate", x: 0, y: 60, kind: "app", detail: "Catch mistakes for free." },
+    { id: "bb", label: "Breadboard", x: 170, y: 60, kind: "hw", detail: "Rows of 5 holes are connected; the long side rails are power." },
+    { id: "dmm", label: "Measure", x: 340, y: 60, kind: "hw", detail: "Voltage in parallel, current in series, continuity beep for wiring." },
+    { id: "test", label: "Test incrementally", x: 510, y: 60, kind: "app", detail: "" },
+    { id: "solder", label: "Solder / PCB", x: 680, y: 60, kind: "hw", detail: "" }
+  ]}
+  edges={[["sim", "bb"], ["bb", "dmm"], ["dmm", "test"], ["test", "solder"]]}
+/>
+
+<ChecklistLab
+  id="kit"
+  title="Starter kit (about USD 30–50) and safety gear"
+  items={[
+    { text: "ESP32 DevKit (or Raspberry Pi Pico W) + USB cable", hint: "Wi-Fi + Bluetooth, MicroPython support." },
+    "Half-size breadboard + jumper wires (male-male, male-female)",
+    "Assorted resistors (E12 kit), LEDs, push buttons, 10 kΩ potentiometer",
+    "DHT22 or SHT31 temperature/humidity sensor; capacitive soil moisture sensor; photoresistor",
+    "SG90 micro servo; small 5 V relay module or MOSFET module",
+    "Digital multimeter with continuity beeper",
+    "Temperature-controlled soldering iron, lead-free solder, flux, brass tip cleaner",
+    "Safety glasses for soldering and cutting leads; ventilation or a fume fan",
+    "Optional: USB power meter, LiPo battery with protection circuit, ESP32-CAM, MPU6050 IMU"
+  ]}
+/>
+
+<FormulaLab
+  title="Multimeter practice: what will it read?"
+  inputs={[
+    { id: "v", label: "Supply", min: 1, max: 12, step: 0.1, value: 5, unit: "V" },
+    { id: "r1", label: "R1", min: 100, max: 100000, value: 1000, log: true, unit: "Ω" },
+    { id: "r2", label: "R2", min: 100, max: 100000, value: 2200, log: true, unit: "Ω" },
+    { id: "mode", label: "Meter mode", options: [{ label: "DC volts across R2", value: 0 }, { label: "DC mA in series", value: 1 }, { label: "Ohms (circuit unpowered)", value: 2 }], value: 0 }
+  ]}
+  compute={(v) => {
+    const i = v.v / (v.r1 + v.r2);
+    const reading = v.mode === 0 ? `${(i * v.r2).toFixed(3)} V` : v.mode === 1 ? `${(i * 1000).toFixed(3)} mA` : `${(v.r1 + v.r2).toFixed(0)} Ω (R1+R2 in series)`;
+    const how = v.mode === 0 ? "Probes across R2 (in parallel). Meter barely affects the circuit." : v.mode === 1 ? "Break the circuit and insert the meter in series. Never put the meter in current mode across a supply: that's a short circuit through the meter's fuse." : "Only measure resistance with power OFF, or you'll get nonsense (or damage the meter).";
+    return { outputs: [{ label: "Meter shows", value: reading }], note: how };
+  }}
+/>
+
+<Callout kind="warn" title="Real hazards (read this)">
+
+- **Mains (110/230 V AC) can kill.** Stay with low-voltage DC (≤ 12 V) for learning. Use certified, enclosed relay modules or smart plugs to switch mains devices, never bare wiring.
+- **Lithium batteries** can catch fire if shorted, punctured, over-charged or over-discharged. Use cells with protection circuits and a proper charger; never leave charging unattended.
+- **Soldering irons** reach 350 °C: use a stand, wear glasses, wash hands (flux, and lead if used).
+- **ESD**: static can kill chips. Touch a grounded metal object before handling boards.
+
+</Callout>
+
+## Try it live: practise with a multimeter
+
+<MultimeterLab />
+
+<BreakIt title="Classic beginner mistakes">
+
+1. Wiring a component across the breadboard's centre gap wrong, so both legs are in the same connected row: nothing works.
+2. Measuring current with the probes in the voltage socket, or voltage with probes in the current socket (blows the meter's fuse).
+3. Powering a servo or motor from the microcontroller's 3.3 V pin: the board browns out and resets. Motors need their own supply with a shared ground.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="To measure the current an LED circuit draws, the meter goes…"
+  options={["Across the LED, in parallel", "In series, breaking the circuit", "Across the battery terminals", "Anywhere in the circuit"]}
+  answer={1}
+  explain="Current meters have near-zero resistance; placed across a supply they make a short circuit."
+/>
+
+<Quiz
+  id="q2"
+  question="Your ESP32 keeps resetting when the servo moves. Likely cause?"
+  options={["A bug in your code", "Servo current spikes brown out the supply", "Wi-Fi interference", "A broken servo"]}
+  answer={1}
+  explain="Motors draw large, sudden currents. Separate power and a bulk capacitor fix most of these resets."
+/>
+
+<Innovate>
+
+Plan the physical build of the plant monitor capstone: draw the breadboard layout (sensor, ESP32, pump relay, separate pump supply), list the measurements you'll make before first power-on, and the order you'll test each part in.
+
+</Innovate>

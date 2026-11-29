@@ -1,0 +1,96 @@
+---
+id: llm-training-stages
+title: "How LLMs are trained: pretraining, SFT, RLHF, DPO"
+track: "Track 2: Deep Learning"
+order: 20
+level: advanced
+tier: 1
+est_minutes: 45
+prereqs: [transformer, reinforcement-learning]
+objectives:
+  - Describe each training stage and what data it uses
+  - Explain reward models, RLHF and DPO from preference data
+  - Recognize alignment failure modes such as reward hacking and sycophancy
+---
+
+## 1. From text predictor to assistant
+
+<Diagram
+  title="The modern LLM recipe"
+  height={250}
+  steps={[
+    { text: "Pretraining: next-token prediction on trillions of tokens of web text, books and code. Learns language, facts and reasoning patterns. Costs the most compute by far.", active: ["data", "pre", "base"] },
+    { text: "The base model continues text but doesn't follow instructions reliably.", active: ["base"] },
+    { text: "Supervised fine-tuning (SFT): train on tens of thousands of high-quality prompt → response demonstrations. Learns the assistant format.", active: ["base", "sft"] },
+    { text: "Preference data: humans (or AI) compare two responses and pick the better one.", active: ["sft", "pref"] },
+    { text: "RLHF: train a reward model on preferences, then optimize the policy with PPO against it (with a KL penalty to stay close to the SFT model). Or DPO: optimize directly on the preference pairs, no reward model needed.", active: ["pref", "rl", "chat"] }
+  ]}
+  nodes={[
+    { id: "data", label: "Trillions of tokens", x: 0, y: 0, kind: "data", detail: "Filtered, deduplicated web, code, books." },
+    { id: "pre", label: "Pretraining", x: 0, y: 120, kind: "model", detail: "Next-token cross-entropy." },
+    { id: "base", label: "Base model", x: 200, y: 60, kind: "model", detail: "A powerful autocomplete." },
+    { id: "sft", label: "SFT", x: 380, y: 0, kind: "model", detail: "Instruction tuning on demonstrations." },
+    { id: "pref", label: "Preference pairs", x: 380, y: 120, kind: "data", detail: "(prompt, chosen, rejected)" },
+    { id: "rl", label: "RLHF (PPO) or DPO", x: 570, y: 60, kind: "loss", detail: "Aligns behaviour with human preferences." },
+    { id: "chat", label: "Assistant model", x: 760, y: 60, kind: "app", detail: "Helpful, honest, harmless (ideally)." }
+  ]}
+  edges={[["data", "pre"], ["pre", "base"], ["base", "sft"], ["sft", "pref"], ["pref", "rl"], ["rl", "chat"]]}
+/>
+
+## 2. Be the labeller
+
+<PreferenceLab />
+
+<CodeCell
+  title="The DPO loss for one preference pair"
+  code={`import numpy as np
+# log-probabilities of the chosen (w) and rejected (l) responses under the policy and a frozen reference model
+logp_policy_w, logp_policy_l = -12.0, -15.0
+logp_ref_w,    logp_ref_l    = -13.0, -13.5
+beta = 0.1
+margin = beta * ((logp_policy_w - logp_ref_w) - (logp_policy_l - logp_ref_l))
+loss = -np.log(1 / (1 + np.exp(-margin)))
+print("implicit reward margin:", round(margin, 3), " DPO loss:", round(loss, 4))
+print("gradient pushes up P(chosen) and down P(rejected), relative to the reference model")`}
+/>
+
+<Callout kind="note" title="Other stages you'll hear about">
+
+- **Continued pretraining** on domain text (legal, medical, code).
+- **Reasoning training**: RL on verifiable tasks (maths answers, unit tests) so the model learns to think step by step before answering.
+- **Constitutional AI / RLAIF**: an AI model, guided by written principles, produces the preference labels.
+- **Distillation**: small models trained on a large model's outputs.
+
+</Callout>
+
+## Try it live: the cost of training
+
+<ComputeCostLab />
+
+<BreakIt title="Hack the reward model">
+
+In the labeller above, always pick the **longer** answer, even when it's worse. The learned reward model puts a big positive weight on length. A policy optimized against it would pad every answer. Real reward models are fooled in similar ways (length, confident tone, agreeing with the user: "sycophancy"), which is why the KL penalty and careful data matter.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which stage uses by far the most compute?"
+  options={["SFT", "Pretraining", "DPO", "Tokenization"]}
+  answer={1}
+  explain="Pretraining processes trillions of tokens; fine-tuning stages use orders of magnitude less."
+/>
+
+<Quiz
+  id="q2"
+  question="What is DPO's main practical advantage over PPO-based RLHF?"
+  options={["It needs no preference data at all", "Directly optimizes on preference pairs", "It is used for pretraining", "It increases the context length"]}
+  answer={1}
+  explain="Simpler and more stable, which is why it's popular for open models and local fine-tuning."
+/>
+
+<Innovate>
+
+Write five preference pairs for an assistant in your domain (e.g. an IoT support bot): for each prompt, a chosen and a rejected answer. Which qualities are you rewarding (accuracy, safety, brevity, asking clarifying questions)? These are exactly the files you'd feed into a DPO fine-tune in Track 3.
+
+</Innovate>

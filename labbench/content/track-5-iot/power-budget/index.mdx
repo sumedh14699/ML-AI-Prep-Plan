@@ -1,0 +1,151 @@
+---
+id: power-budget
+title: "Power budgets, batteries and solar"
+track: "Track 5: IoT"
+order: 27
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [low-power]
+objectives:
+  - Build a power budget from every component's current and duty cycle
+  - Choose battery chemistry and regulator
+  - Size a solar panel for year-round operation
+---
+
+## 1. Count every milliamp
+
+<Diagram
+  title="Where energy flows in a battery/solar device"
+  height={210}
+  steps={[
+    { text: "A solar panel (optional) charges the battery through a charger IC that protects it.", active: ["sun", "chg", "bat"] },
+    { text: "The regulator converts battery voltage to the 3.3 V the electronics need, losing some energy as heat.", active: ["bat", "reg"] },
+    { text: "Loads: the MCU, sensors and radio draw current, mostly in short bursts while awake.", active: ["reg", "mcu", "radio", "sens"] },
+    { text: "During sleep, every component's tiny leakage (regulator quiescent current, sensors, LEDs) still adds up.", active: ["reg", "sens", "mcu"] }
+  ]}
+  nodes={[
+    { id: "sun", label: "Solar panel", x: 0, y: 0, kind: "hw", detail: "" },
+    { id: "chg", label: "Charger IC", x: 170, y: 0, kind: "hw", detail: "" },
+    { id: "bat", label: "Battery", x: 170, y: 120, kind: "hw", detail: "" },
+    { id: "reg", label: "Regulator", x: 340, y: 60, kind: "hw", detail: "LDO or buck." },
+    { id: "mcu", label: "MCU", x: 520, y: 0, kind: "hw", detail: "" },
+    { id: "radio", label: "Radio", x: 520, y: 60, kind: "net", detail: "" },
+    { id: "sens", label: "Sensors", x: 520, y: 120, kind: "hw", detail: "" }
+  ]}
+  edges={[["sun", "chg"], ["chg", "bat"], ["bat", "reg"], ["reg", "mcu"], ["reg", "radio"], ["reg", "sens"]]}
+/>
+
+<FormulaLab
+  title="Full device power budget"
+  inputs={[
+    { id: "mcuA", label: "MCU active", min: 1, max: 200, value: 40, unit: "mA" },
+    { id: "wifi", label: "Radio transmit", min: 0, max: 300, value: 160, unit: "mA" },
+    { id: "sens", label: "Sensors while on", min: 0, max: 50, value: 3, unit: "mA" },
+    { id: "awake", label: "Awake seconds per cycle", min: 0.1, max: 60, value: 2, log: true, unit: "s" },
+    { id: "radioOn", label: "Radio-on seconds per cycle", min: 0, max: 30, value: 1.2, step: 0.1, unit: "s" },
+    { id: "period", label: "Cycle period", min: 10, max: 3600, value: 600, log: true, unit: "s" },
+    { id: "sleep", label: "Sleep current (MCU + regulator + sensors off)", min: 0.002, max: 5, value: 0.03, log: true, unit: "mA" },
+    { id: "batt", label: "Battery", min: 200, max: 10000, value: 3000, log: true, unit: "mAh" }
+  ]}
+  compute={(v) => {
+    const qActive = (v.mcuA + v.sens) * v.awake + v.wifi * v.radioOn;
+    const qSleep = v.sleep * Math.max(0, v.period - v.awake);
+    const avg = (qActive + qSleep) / v.period;
+    const days = (v.batt * 0.8) / avg / 24;
+    return {
+      outputs: [
+        { label: "Average current", value: avg, unit: "mA", digits: 3 },
+        { label: "Battery life", value: days, unit: "days", digits: 0, tone: days > 365 ? "ok" : days < 30 ? "bad" : "warn" },
+        { label: "Daily energy (3.7 V)", value: avg * 24 * 3.7, unit: "mWh" }
+      ],
+      bars: [
+        { label: "MCU + sensors awake", value: ((v.mcuA + v.sens) * v.awake) / v.period },
+        { label: "Radio", value: (v.wifi * v.radioOn) / v.period, color: "var(--c-model)" },
+        { label: "Sleep", value: qSleep / v.period, color: "var(--c-data)" }
+      ],
+      barsUnit: " mA",
+      note: "The bar chart shows where your energy goes. Attack the biggest bar first."
+    };
+  }}
+/>
+
+<FormulaLab
+  title="Solar sizing for the worst month"
+  inputs={[
+    { id: "daily", label: "Device daily energy", min: 1, max: 5000, value: 120, log: true, unit: "mWh" },
+    { id: "sunh", label: "Peak sun hours in the worst month", min: 0.5, max: 7, step: 0.1, value: 2 },
+    { id: "eff", label: "Charging + regulator efficiency", min: 0.4, max: 0.95, step: 0.05, value: 0.7 },
+    { id: "auton", label: "Days of autonomy without sun", min: 1, max: 14, step: 1, value: 5 }
+  ]}
+  compute={(v) => {
+    const panelW = v.daily / 1000 / (v.sunh * v.eff);
+    const battmAh = (v.daily * v.auton) / 3.7 / 0.8;
+    return {
+      outputs: [
+        { label: "Minimum panel", value: panelW, unit: "W" },
+        { label: "Recommended panel (×2 margin)", value: panelW * 2, unit: "W" },
+        { label: "Battery for autonomy", value: battmAh, unit: "mAh" }
+      ],
+      note: "Size for winter, not summer. Small 1–2 W panels with a LiPo/LiFePO4 charger can run a well-designed ESP32 sensor indefinitely."
+    };
+  }}
+/>
+
+<CompareLab
+  title="Battery chemistries"
+  columns={["Type", "Voltage", "Pros", "Cons"]}
+  rows={[
+    ["Alkaline AA", "1.5 V (falls to ~1.0)", "Cheap, available, safe", "Not rechargeable; voltage sags"],
+    ["NiMH AA", "1.2 V", "Rechargeable, safe", "Self-discharge (use low-self-discharge types)"],
+    ["Li-ion / LiPo", "3.7 V nominal (4.2–3.0)", "High energy, rechargeable", "Needs protection circuit and proper charger; fire risk if abused"],
+    ["LiFePO4", "3.2 V", "Very safe, long cycle life, good for solar", "Lower energy density"],
+    ["Li-SOCl₂ (primary)", "3.6 V", "10+ years in metering devices", "Not rechargeable, low peak current"],
+    ["Coin cell CR2032", "3.0 V", "Tiny", "~220 mAh, can't supply Wi-Fi peaks"]
+  ]}
+/>
+
+<CodeCell
+  title="Regulator choice: linear vs switching"
+  code={`v_batt, v_out = 4.0, 3.3
+for name, i_load_mA, iq_mA in [("LDO linear", 0.02, 0.001), ("LDO linear", 150, 0.001), ("buck switching (90%)", 150, 0.01)]:
+    if "linear" in name:
+        p_in = v_batt * (i_load_mA + iq_mA)
+    else:
+        p_in = v_out * i_load_mA / 0.9 + v_batt * iq_mA
+    p_out = v_out * i_load_mA
+    print(f"{name:22s} load {i_load_mA:7.2f} mA: efficiency {100 * p_out / p_in:5.1f}%")
+print("Low-quiescent LDOs are great for sleep-heavy devices; switchers win at high currents or big voltage drops.")`}
+/>
+
+## Try it live: one wake-up, measured
+
+<PowerTimelineLab />
+
+<BreakIt title="The radio dominates">
+
+In the budget, set the cycle period to 30 s: the radio bar dwarfs everything and life drops to days. Then batch: wake every 30 s to read sensors (no radio) but send once every 10 minutes. Model that by keeping awake time short and adding the radio time per 10 minutes. Batching is often a 10× win.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your device averages 0.5 mA on a 2000 mAh battery (80% usable). Life?"
+  options={["About 133 days", "About 4 days", "10 years", "1 day"]}
+  answer={0}
+  explain="1600 mAh / 0.5 mA = 3200 h ≈ 133 days."
+/>
+
+<Quiz
+  id="q2"
+  question="Why size solar for the worst month?"
+  options={["Panels are cheap", "Winter has the fewest sun hours", "Batteries charge faster in winter", "It's a legal requirement"]}
+  answer={1}
+  explain="Plan for the weakest sun and several cloudy days in a row."
+/>
+
+<Innovate>
+
+Build the full power budget for your plant monitor (sensor every 10 min, MQTT upload every 30 min, pump runs 20 s twice a day from a separate 12 V supply). Pick a battery and solar panel and justify both.
+
+</Innovate>

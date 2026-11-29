@@ -1,0 +1,94 @@
+---
+id: experiment-tracking
+title: Reproducibility and experiment tracking
+track: "Track 3: Training Craft & Innovation"
+order: 8
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [debugging-training, dev-toolkit]
+objectives:
+  - Make runs reproducible with seeds, versions and configs
+  - Track configurations, metrics and artifacts for every run
+  - Compare runs to find what actually made a difference
+---
+
+## 1. If you can't reproduce it, you didn't learn anything
+
+<Diagram
+  title="What to record for every run"
+  height={230}
+  nodes={[
+    { id: "code", label: "Code version", x: 0, y: 0, kind: "app", detail: "Git commit hash (and a clean working tree)." },
+    { id: "data", label: "Data version", x: 200, y: 0, kind: "data", detail: "Dataset hash or DVC version, split seed." },
+    { id: "cfg", label: "Config", x: 400, y: 0, kind: "model", detail: "All hyperparameters in one file (YAML/JSON)." },
+    { id: "env", label: "Environment", x: 600, y: 0, kind: "hw", detail: "Library versions, GPU/CPU, random seeds." },
+    { id: "met", label: "Metrics over time", x: 100, y: 120, kind: "loss", detail: "Train/val loss per step, final metrics." },
+    { id: "art", label: "Artifacts", x: 400, y: 120, kind: "data", detail: "Model checkpoints, plots, predictions on the test set." }
+  ]}
+  edges={[["code","data"],["data","cfg"],["cfg","env"],["env","met","produce"],["cfg","art","produce"]]}
+/>
+
+## 2. Practise with the built-in tracker
+
+Train a few variations below and press **＋ Log run** each time. Then open the **Experiments** page (top menu) to sort, compare and export them.
+
+<ClassifierLab dataset="spiral" model="mlp" models={["mlp", "forest", "knn"]} />
+
+<CodeCell
+  title="A minimal, reproducible experiment runner"
+  code={`import json, hashlib, platform, time
+import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import cross_val_score
+import sklearn
+def run(config):
+    rng_seed = config["seed"]
+    X, y = make_moons(config["n"], noise=config["noise"], random_state=rng_seed)
+    data_hash = hashlib.sha256(X.tobytes() + y.tobytes()).hexdigest()[:10]
+    model = RandomForestClassifier(n_estimators=config["trees"], max_depth=config["depth"], random_state=rng_seed)
+    scores = cross_val_score(model, X, y, cv=5)
+    return {"config": config, "data_hash": data_hash, "sklearn": sklearn.__version__, "python": platform.python_version(),
+            "cv_mean": round(scores.mean(), 4), "cv_std": round(scores.std(), 4), "time": time.strftime("%Y-%m-%d %H:%M")}
+log = [run({"seed": 0, "n": 500, "noise": 0.3, "trees": t, "depth": d}) for t in [10, 100] for d in [3, None]]
+for r in sorted(log, key=lambda r: -r["cv_mean"]):
+    print(json.dumps({k: r[k] for k in ["config", "cv_mean", "cv_std", "data_hash"]}))
+print("rerun with the same config gives identical scores:", run(log[0]["config"])["cv_mean"] == log[0]["cv_mean"])`}
+/>
+
+<Callout kind="tip" title="Tools">
+MLflow (runs locally, `mlflow ui`), Weights & Biases, TensorBoard, DVC for data versions. For solo work, a JSON-lines file per project is already a big step up from memory. The LabBench server includes MLflow.
+</Callout>
+
+## Try it live: comparing tracked runs
+
+<RunCompareLab />
+
+<BreakIt title="Lose the winning run">
+
+Train ten variations in the playground without logging, then try to recreate the best one an hour later. Then do it with logging. Also: remove `random_state` from the code and rerun twice: scores drift between runs, so a "0.5% improvement" may just be noise. Always compare against the run-to-run spread.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Two runs differ by 0.3% accuracy, and reruns with different seeds vary by ±0.8%. Conclusion?"
+  options={["The better run is genuinely better", "The gap is within noise", "Seeds don't matter", "Report the best seed"]}
+  answer={1}
+  explain="Compare differences against seed-to-seed variance (and ideally report mean ± std over several seeds)."
+/>
+
+<Quiz
+  id="q2"
+  question="Which is NOT needed to reproduce a run?"
+  options={["Code version", "Data version and split", "Hyperparameters and seeds", "The colour of your terminal"]}
+  answer={3}
+  explain="Everything that can change the numbers must be recorded."
+/>
+
+<Innovate>
+
+Extend the runner to append each result to a `runs.jsonl` file and write a 10-line script that prints the best config per model type. Then add a `git rev-parse HEAD` call to record the commit. That's your personal experiment tracker.
+
+</Innovate>

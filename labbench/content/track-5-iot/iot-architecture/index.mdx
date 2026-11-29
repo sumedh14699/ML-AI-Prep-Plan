@@ -1,0 +1,106 @@
+---
+id: iot-architecture
+title: "IoT system architecture end to end"
+track: "Track 5: IoT"
+order: 19
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [mqtt, wireless]
+objectives:
+  - Draw the layers of an IoT system from device to user
+  - Decide what runs on the device, the gateway and the server
+  - "Design for failure: offline buffering, retries and idempotency"
+---
+
+## 1. The whole picture
+
+<Diagram
+  title="A complete IoT system"
+  height={330}
+  steps={[
+    { text: "Devices: sensors and actuators on microcontrollers. They read, filter, maybe run TinyML, and send compact messages.", active: ["dev", "act"] },
+    { text: "Gateway (optional): bridges local radios (BLE, LoRa, Zigbee) to IP, buffers when the internet drops, runs edge logic.", active: ["dev", "gw"] },
+    { text: "Broker / ingestion: MQTT broker or HTTP API receives everything, authenticates devices.", active: ["gw", "broker"] },
+    { text: "Processing: rules (thresholds), stream processing, ML models (anomaly detection, forecasting).", active: ["broker", "proc"] },
+    { text: "Storage: a time-series database for readings, plus a device registry.", active: ["proc", "db"] },
+    { text: "Apps: dashboards, alerts, and commands flowing back down to actuators.", active: ["db", "dash", "act"] }
+  ]}
+  nodes={[
+    { id: "dev", label: "Sensor devices", x: 0, y: 0, kind: "hw", detail: "ESP32 + sensors." },
+    { id: "act", label: "Actuators", x: 0, y: 200, kind: "hw", detail: "Pump, valve, fan." },
+    { id: "gw", label: "Gateway", x: 200, y: 100, kind: "net", detail: "Raspberry Pi / router running Node-RED, LoRa gateway." },
+    { id: "broker", label: "Broker / API", x: 400, y: 100, kind: "net", detail: "Mosquitto, EMQX, or a cloud IoT hub." },
+    { id: "proc", label: "Rules + ML", x: 600, y: 0, kind: "model", detail: "Node-RED, Python services, your models from Tracks 1–4." },
+    { id: "db", label: "Time-series DB", x: 600, y: 200, kind: "data", detail: "InfluxDB, TimescaleDB, or SQLite to start." },
+    { id: "dash", label: "Dashboards + alerts", x: 800, y: 100, kind: "app", detail: "Grafana, a web app, phone notifications." }
+  ]}
+  edges={[["dev", "gw"], ["gw", "broker"], ["broker", "proc"], ["proc", "db"], ["db", "dash"], ["dash", "broker", "commands"], ["broker", "act"]]}
+/>
+
+<CompareLab
+  title="Where should each job run?"
+  columns={["Job", "Device", "Gateway / edge", "Server / cloud"]}
+  rows={[
+    ["Filtering, unit conversion", "✔ (saves bandwidth)", "", ""],
+    ["Safety interlocks (pump max 20 s)", "✔ must work offline", "", ""],
+    ["Simple threshold alerts", "possible", "✔", "✔"],
+    ["Buffering during outages", "small", "✔", ""],
+    ["Anomaly detection across many devices", "", "possible", "✔"],
+    ["Long-term storage, dashboards", "", "small sites", "✔"],
+    ["Training ML models", "", "", "✔ (then deploy down)"],
+    ["Running a tiny ML model", "✔ TinyML", "✔", "✔"]
+  ]}
+/>
+
+<CodeCell
+  title="Store-and-forward: never lose readings when the network drops"
+  code={`import random
+random.seed(3)
+buffer, delivered, seq = [], [], 0
+def network_up(t): return not (20 <= t < 35)          # outage from t=20 to t=35
+def send(msg): return random.random() > 0.1         # 10% transient failures even when up
+for t in range(60):
+    seq += 1
+    buffer.append({"seq": seq, "t": t, "temp": 22 + (t % 7) * 0.1})
+    if len(buffer) > 100: buffer.pop(0)               # bounded memory: drop oldest if full
+    while buffer and network_up(t):
+        if send(buffer[0]): delivered.append(buffer.pop(0))
+        else: break                                     # retry next cycle
+print("generated:", seq, "delivered:", len(delivered), "still buffered:", len(buffer))
+ids = [m["seq"] for m in delivered]
+print("duplicates:", len(ids) - len(set(ids)), "| in order:", ids == sorted(ids))
+print("the server should de-duplicate by (device, seq) so retries are idempotent")`}
+/>
+
+## Try it live: place the functions
+
+<PlacementLab />
+
+<BreakIt title="Design for the bad day">
+
+Ask of every arrow in the diagram: what if it breaks? The broker is down (devices buffer), the gateway reboots (devices reconnect with backoff), the server sends a "pump on" command twice (idempotent commands with IDs), a device's clock is wrong (the server timestamps on arrival too). Safety-critical logic must live on the device, because the network will fail.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Where must the 'never run the pump longer than 20 s' rule live?"
+  options={["On a cloud server", "On the device, even offline", "In the dashboard", "In the database"]}
+  answer={1}
+  explain="Safety can't depend on connectivity."
+/>
+
+<Quiz
+  id="q2"
+  question="Why give each message a sequence number?"
+  options={["For decoration only", "To spot gaps and duplicates", "To encrypt the message", "To compress the message"]}
+  answer={1}
+  explain="It makes retries safe (idempotent) and losses visible."
+/>
+
+<Innovate>
+
+Draw the architecture of the plant-monitor capstone with this diagram as a template: which device, radio, gateway (or none), broker, storage, ML model and dashboard. Mark which parts must keep working offline.
+
+</Innovate>

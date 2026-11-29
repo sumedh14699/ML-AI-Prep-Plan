@@ -1,0 +1,96 @@
+---
+id: random-forests
+title: Random forests and bagging
+track: "Track 1: Classical ML"
+order: 9
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [decision-trees]
+objectives:
+  - Explain why averaging many noisy trees beats one tree
+  - Describe bootstrap sampling and random feature selection
+  - Use out-of-bag error and know a forest's limits
+---
+
+## 1. The wisdom of (decorrelated) crowds
+
+One deep tree overfits: it has high variance. Train many trees on slightly different data and average them: the errors partly cancel. The trick is making the trees *different*.
+
+<Diagram
+  title="Bagging + random features = random forest"
+  height={230}
+  steps={[
+    { text: "Draw a bootstrap sample: N rows picked with replacement. About 63% of rows appear, some several times.", active: ["data", "b1", "b2", "b3"] },
+    { text: "Grow a deep tree on each sample. At every split, only a random subset of features is allowed, so trees don't all pick the same top feature.", active: ["b1", "t1", "b2", "t2", "b3", "t3"] },
+    { text: "Average the trees' probabilities (or vote). Independent errors cancel; the shared signal remains.", active: ["t1", "t2", "t3", "avg"] }
+  ]}
+  nodes={[
+    { id: "data", label: "Training data", x: 0, y: 100, kind: "data", detail: "N rows." },
+    { id: "b1", label: "Bootstrap 1", x: 180, y: 0, kind: "data", detail: "Random N rows with replacement." },
+    { id: "b2", label: "Bootstrap 2", x: 180, y: 100, kind: "data", detail: "A different random sample." },
+    { id: "b3", label: "Bootstrap …", x: 180, y: 200, kind: "data", detail: "Typically 100–500 trees." },
+    { id: "t1", label: "Tree 1", x: 360, y: 0, kind: "model", detail: "Deep, overfit, but differently from the others." },
+    { id: "t2", label: "Tree 2", x: 360, y: 100, kind: "model", detail: "" },
+    { id: "t3", label: "Tree …", x: 360, y: 200, kind: "model", detail: "" },
+    { id: "avg", label: "Average", x: 540, y: 100, kind: "loss", detail: "Variance drops roughly in proportion to how uncorrelated the trees are." }
+  ]}
+  edges={[["data", "b1"], ["data", "b2"], ["data", "b3"], ["b1", "t1"], ["b2", "t2"], ["b3", "t3"], ["t1", "avg"], ["t2", "avg"], ["t3", "avg"]]}
+/>
+
+## 2. Watch the boundary smooth out
+
+Choose **Random forest**, set depth to 10 and slide **Trees** from 1 to 60. One tree: jagged islands. Many trees: a smooth, stable boundary with similar train accuracy and better test accuracy.
+
+<ClassifierLab dataset="moons" model="forest" models={["tree", "forest"]} />
+
+<CodeCell
+  title="Forest vs tree, with out-of-bag error"
+  code={`from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+X, y = make_moons(600, noise=0.3, random_state=1)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, random_state=0)
+tree = DecisionTreeClassifier(random_state=0).fit(X_tr, y_tr)
+forest = RandomForestClassifier(n_estimators=300, oob_score=True, random_state=0).fit(X_tr, y_tr)
+print("single deep tree   train", tree.score(X_tr, y_tr), "test", round(tree.score(X_te, y_te), 3))
+print("random forest      train", round(forest.score(X_tr, y_tr), 3), "test", round(forest.score(X_te, y_te), 3))
+print("out-of-bag estimate (free validation):", round(forest.oob_score_, 3))`}
+/>
+
+<Callout kind="tip" title="Out-of-bag (OOB) error">
+Each tree never saw about 37% of the rows. Scoring each row only with the trees that didn't train on it gives a validation estimate without a separate split.
+</Callout>
+
+## Try it live: voting and correlation
+
+<ForestVoteLab />
+
+<BreakIt title="Where forests fail">
+
+Forests average leaf values, so they **cannot extrapolate**: predicting house prices for sizes larger than any in training, a forest just repeats the largest values it has seen. Try it mentally on the **linear** dataset: tree boundaries are staircases. They also produce large models (hundreds of deep trees), which matters on small devices.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why use random feature subsets at each split?"
+  options={["To speed up only", "To decorrelate the trees", "To remove useless features", "To make trees shallower"]}
+  answer={1}
+  explain="If every tree used the same strong feature at the top, they would make the same mistakes. Diversity is what makes averaging work."
+/>
+
+<Quiz
+  id="q2"
+  question="Adding more trees to a random forest generally…"
+  options={["Overfitting, since more trees memorise", "Lowers variance, then plateaus", "Higher bias", "Turning it into a boosted model"]}
+  answer={1}
+  explain="More trees only make the average more stable. Overfitting comes from the individual trees' depth and the data, not the count."
+/>
+
+<Innovate>
+
+Compare `RandomForestClassifier` with `ExtraTreesClassifier` (extremely randomized trees: random thresholds too) in the code cell. Which is faster? Which generalizes better here? Try `max_features` values 1 and 2.
+
+</Innovate>

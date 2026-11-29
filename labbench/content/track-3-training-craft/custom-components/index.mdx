@@ -1,0 +1,133 @@
+---
+id: custom-components
+title: "Innovating: custom losses, layers and architectures"
+track: "Track 3: Training Craft & Innovation"
+order: 11
+level: advanced
+tier: 2
+est_minutes: 50
+prereqs: [loss-functions, attention, ablations]
+objectives:
+  - Write a custom loss, layer and attention variant in PyTorch
+  - Encode domain knowledge as an architectural prior or constraint
+  - Validate an innovation with baselines and ablations
+---
+
+## 1. Where innovation happens
+
+<Diagram
+  title="Places you can change a model"
+  height={260}
+  nodes={[
+    { id: "data", label: "Data / augmentation", x: 0, y: 0, kind: "data", detail: "New augmentations, curriculum (easy → hard), synthetic data." },
+    { id: "arch", label: "Architecture", x: 220, y: 0, kind: "model", detail: "New layers, connections, attention variants, inductive biases (e.g. physics constraints)." },
+    { id: "loss", label: "Loss", x: 440, y: 0, kind: "loss", detail: "Weighting, robust losses, auxiliary tasks, regularizers that encode domain rules." },
+    { id: "opt", label: "Optimization", x: 660, y: 0, kind: "model", detail: "Schedules, optimizers, initialization." },
+    { id: "inf", label: "Inference", x: 220, y: 130, kind: "app", detail: "Decoding strategies, ensembling, test-time augmentation." },
+    { id: "eval", label: "Evaluation", x: 440, y: 130, kind: "app", detail: "Better metrics and benchmarks often matter as much as better models." }
+  ]}
+  edges={[["data","arch"],["arch","loss"],["loss","opt"],["arch","inf"],["opt","eval"],["inf","eval"]]}
+/>
+
+## 2. Three worked innovations
+
+<CodeCell
+  title="1) A custom loss: physics-informed penalty (local server, PyTorch)"
+  runtime="server"
+  code={`# Predict temperature over time; we KNOW cooling follows dT/dt = -k (T - T_room).
+import torch, torch.nn as nn
+torch.manual_seed(0)
+t = torch.linspace(0, 10, 200)[:, None]; T_true = 20 + 60 * torch.exp(-0.4 * t)
+idx = torch.tensor([0, 5, 12, 40]); t_obs, T_obs = t[idx], T_true[idx] + torch.randn(4, 1)    # only 4 noisy points
+def fit(physics_weight):
+    net = nn.Sequential(nn.Linear(1, 32), nn.Tanh(), nn.Linear(32, 32), nn.Tanh(), nn.Linear(32, 1))
+    k = torch.tensor(0.1, requires_grad=True); opt = torch.optim.Adam(list(net.parameters()) + [k], 1e-2)
+    for _ in range(3000):
+        data_loss = ((net(t_obs) - T_obs) ** 2).mean()
+        tt = t.clone().requires_grad_(True); T = net(tt)
+        dT = torch.autograd.grad(T.sum(), tt, create_graph=True)[0]
+        phys = ((dT + k * (T - 20)) ** 2).mean()                       # residual of the ODE
+        loss = data_loss + physics_weight * phys
+        opt.zero_grad(); loss.backward(); opt.step()
+    return ((net(t) - T_true) ** 2).mean().sqrt().item(), k.item()
+for w in [0.0, 1.0]:
+    rmse, k = fit(w)
+    print(f"physics weight {w}: RMSE over the whole curve {rmse:.2f}  learned k {k:.3f} (true 0.4)")`}
+/>
+
+<CodeCell
+  title="2) A custom layer: gated residual block (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn
+class GatedResidual(nn.Module):
+    """x + g * f(x), where a learned gate g in (0,1) decides how much of the new computation to use."""
+    def __init__(self, d):
+        super().__init__()
+        self.f = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
+        self.gate = nn.Sequential(nn.Linear(d, d), nn.Sigmoid())
+        nn.init.constant_(self.gate[0].bias, -2.0)          # start mostly closed: begins near identity
+    def forward(self, x):
+        return x + self.gate(x) * self.f(x)
+blk = GatedResidual(64); x = torch.randn(8, 64)
+print("output shape:", blk(x).shape, " initial mean gate:", blk.gate(x).mean().item())`}
+/>
+
+<CodeCell
+  title="3) An attention variant: local (sliding-window) attention in NumPy"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+n, d, w = 12, 8, 3                       # each token sees only the previous w tokens
+X = rng.normal(size=(n, d)); Wq, Wk, Wv = (rng.normal(0, d ** -0.5, (d, d)) for _ in range(3))
+Q, K, V = X @ Wq, X @ Wk, X @ Wv
+S = Q @ K.T / np.sqrt(d)
+i, j = np.indices((n, n))
+S[(j > i) | (j < i - w + 1)] = -np.inf   # causal AND local window
+A = np.exp(S - S.max(1, keepdims=True)); A /= A.sum(1, keepdims=True)
+print("nonzero attention entries per row:", (A > 0).sum(1))
+print("cost grows like n·w instead of n² — the idea behind Mistral/Longformer sliding windows")`}
+/>
+
+<ChecklistLab
+  id="innov"
+  title="Validating an innovation"
+  items={[
+    "A strong baseline with the same budget (data, epochs, tuning effort)",
+    "At least 3 seeds per variant; report mean ± std",
+    "Ablation: does removing the new component remove the gain?",
+    "Test on a second dataset or setting",
+    "Check costs: parameters, speed, memory",
+    "Write down where it does NOT help"
+  ]}
+/>
+
+## Try it live: design the loss
+
+<LossFitLab start="Pinball (quantile)" />
+
+<BreakIt title="Over-claim">
+
+In the physics example, set physics_weight to 100 with a wrong room temperature (25 instead of 20) in the penalty. The "domain knowledge" now forces the model away from the data: priors help only when they're right. Always ablate and test on held-out conditions.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why initialize the gate bias to −2 in the gated residual block?"
+  options={["To make training slower", "Start near identity", "To save memory", "It has no effect"]}
+  answer={1}
+  explain="Starting near identity is a recurring trick (ReZero, zero-init of LoRA's B, LayerScale)."
+/>
+
+<Quiz
+  id="q2"
+  question="A physics-informed loss helps most when…"
+  options={["You have huge amounts of data", "Data is scarce, law trusted", "The law is unknown", "You use classification"]}
+  answer={1}
+  explain="The constraint fills in where data is missing. With abundant data or a wrong law, it adds little or hurts."
+/>
+
+<Innovate>
+
+Invent a domain-specific loss for a problem you care about: e.g. a soil-moisture forecaster that should never predict values outside 0–100% and should be smooth over time. Write the penalty terms, implement them, and ablate each one.
+
+</Innovate>

@@ -1,0 +1,99 @@
+---
+id: gans
+title: Generative adversarial networks
+track: "Track 2: Deep Learning"
+order: 15
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [loss-functions, autoencoders]
+objectives:
+  - Explain the generator–discriminator game
+  - Watch GAN training dynamics, including instability and mode collapse
+  - Know where GANs still shine and why diffusion largely replaced them
+---
+
+## 1. A forger and a detective
+
+The **generator** turns random noise into fake samples. The **discriminator** tries to tell real from fake. Each improves by beating the other; at equilibrium the fakes are indistinguishable from real data.
+
+<Diagram
+  title="The adversarial game"
+  height={220}
+  steps={[
+    { text: "Sample random noise z.", active: ["z"] },
+    { text: "Generator maps z to a fake sample.", active: ["z", "g", "fake"] },
+    { text: "Discriminator scores real and fake samples: P(real).", active: ["real", "fake", "d"] },
+    { text: "Update D to score real high and fake low.", active: ["d", "ld"] },
+    { text: "Update G to make D score its fakes high. G learns only through D's gradients: it never sees real data directly.", active: ["d", "g", "lg"] }
+  ]}
+  nodes={[
+    { id: "z", label: "Noise z", x: 0, y: 0, kind: "data", detail: "e.g. 100 random numbers." },
+    { id: "g", label: "Generator", x: 180, y: 0, kind: "model", detail: "Learns to forge." },
+    { id: "fake", label: "Fake sample", x: 360, y: 0, kind: "data", detail: "" },
+    { id: "real", label: "Real sample", x: 360, y: 130, kind: "data", detail: "From the training set." },
+    { id: "d", label: "Discriminator", x: 540, y: 60, kind: "model", detail: "Binary classifier." },
+    { id: "ld", label: "D loss", x: 720, y: 0, kind: "loss", detail: "−log D(real) − log(1 − D(fake))" },
+    { id: "lg", label: "G loss", x: 720, y: 130, kind: "loss", detail: "−log D(fake) (non-saturating)" }
+  ]}
+  edges={[["z", "g"], ["g", "fake"], ["fake", "d"], ["real", "d"], ["d", "ld"], ["d", "lg"], ["lg", "g", "gradients"]]}
+/>
+
+<GANViz />
+
+<CodeCell
+  title="A 2D GAN in PyTorch: learn a ring of 8 Gaussians (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn, math
+torch.manual_seed(0)
+def real(n):
+    k = torch.randint(0, 8, (n,)); a = k * 2 * math.pi / 8
+    return torch.stack([torch.cos(a), torch.sin(a)], 1) * 2 + torch.randn(n, 2) * 0.05
+G = nn.Sequential(nn.Linear(8, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 2))
+D = nn.Sequential(nn.Linear(2, 64), nn.LeakyReLU(0.2), nn.Linear(64, 64), nn.LeakyReLU(0.2), nn.Linear(64, 1))
+oG, oD = torch.optim.Adam(G.parameters(), 1e-3, betas=(0.5, 0.999)), torch.optim.Adam(D.parameters(), 1e-3, betas=(0.5, 0.999))
+bce = nn.BCEWithLogitsLoss()
+for step in range(3001):
+    x, z = real(256), torch.randn(256, 8)
+    lossD = bce(D(x), torch.ones(256, 1)) + bce(D(G(z).detach()), torch.zeros(256, 1))
+    oD.zero_grad(); lossD.backward(); oD.step()
+    lossG = bce(D(G(torch.randn(256, 8))), torch.ones(256, 1))
+    oG.zero_grad(); lossG.backward(); oG.step()
+    if step % 1000 == 0:
+        s = G(torch.randn(2000, 8)).detach()
+        modes = ((torch.atan2(s[:, 1], s[:, 0]) % (2 * math.pi)) / (2 * math.pi / 8)).round().long() % 8
+        print(f"step {step}: D {lossD.item():.3f} G {lossG.item():.3f} modes covered: {len(modes.unique())}/8")`}
+/>
+
+## Try it live: the discriminator's view
+
+<GANMinimaxLab />
+
+<BreakIt title="Unbalanced players">
+
+1. In the 1D GAN, set the discriminator learning rate 10× the generator's. D wins immediately, its output saturates, and the generator's gradient vanishes: training stalls.
+2. In the PyTorch code, train the generator 5 times per discriminator step. Watch "modes covered" drop: **mode collapse**, where the generator produces only a few kinds of output that currently fool D.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Mode collapse means…"
+  options={["The discriminator crashes", "Output covers few modes", "Training finished perfectly", "The noise vector is too large"]}
+  answer={1}
+  explain="Fooling the discriminator with one good fake is easier than covering the whole distribution."
+/>
+
+<Quiz
+  id="q2"
+  question="Why have diffusion models largely replaced GANs for image generation?"
+  options={["GANs are slower at sampling", "Stable training, better coverage", "GANs cannot produce images", "Diffusion needs no training data"]}
+  answer={1}
+  explain="GANs remain great for fast, sharp generation (real-time super-resolution, style transfer), but they're harder to train."
+/>
+
+<Innovate>
+
+Turn the 1D GAN into a **conditional GAN** on paper: give both G and D an extra input "class" (e.g. 0 = real centre at 1, 1 = real centre at 4). How would the losses change? Conditioning is how you control what a generator produces (text-to-image models are conditioned on text).
+
+</Innovate>

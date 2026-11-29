@@ -1,0 +1,163 @@
+---
+id: transformer
+title: "The transformer, and a tiny GPT from scratch"
+track: "Track 2: Deep Learning"
+order: 12
+level: advanced
+tier: 1
+est_minutes: 60
+prereqs: [attention, init-normalization]
+objectives:
+  - Trace data through every part of a transformer block
+  - Explain positional encodings and next-token prediction
+  - Train a tiny character-level language model and generate text
+---
+
+## 1. One block, step by step
+
+<Diagram
+  title="A decoder-only transformer (GPT-style)"
+  height={330}
+  steps={[
+    { text: "Text is split into tokens; each token ID becomes an embedding vector.", active: ["tok", "emb"] },
+    { text: "Position information is added, because attention itself ignores order.", active: ["emb", "pos"] },
+    { text: "Block part 1: LayerNorm, then masked multi-head self-attention, then add the input back (residual). Tokens exchange information.", active: ["pos", "ln1", "att", "add1"] },
+    { text: "Block part 2: LayerNorm, then an MLP applied to each token separately (where much of the 'knowledge' is stored), then residual add.", active: ["add1", "ln2", "mlp", "add2"] },
+    { text: "Repeat the block N times (12 in GPT-2 small, ~100 in large models).", active: ["add2", "ln1"] },
+    { text: "Final LayerNorm and a linear layer give a score (logit) for every word in the vocabulary. Softmax → probabilities for the next token.", active: ["add2", "head"] }
+  ]}
+  nodes={[
+    { id: "tok", label: "Tokens", x: 0, y: 0, kind: "data", detail: "'The', ' cat', ' sat' → IDs." },
+    { id: "emb", label: "Token embedding", x: 0, y: 90, kind: "model", detail: "Lookup table vocab × d." },
+    { id: "pos", label: "+ position", x: 0, y: 180, kind: "model", detail: "Sinusoidal, learned, or rotary (RoPE)." },
+    { id: "ln1", label: "LayerNorm", x: 220, y: 0, kind: "model", detail: "Pre-norm keeps training stable." },
+    { id: "att", label: "Masked self-attention", x: 220, y: 90, kind: "model", detail: "Multi-head, causal." },
+    { id: "add1", label: "+ residual", x: 220, y: 180, kind: "model", detail: "x + attn(x)" },
+    { id: "ln2", label: "LayerNorm", x: 440, y: 0, kind: "model", detail: "" },
+    { id: "mlp", label: "MLP (4× wider, GELU)", x: 440, y: 90, kind: "model", detail: "Per-token feed-forward network; ~2/3 of parameters." },
+    { id: "add2", label: "+ residual", x: 440, y: 180, kind: "model", detail: "x + mlp(x)" },
+    { id: "head", label: "Logits → softmax", x: 660, y: 90, kind: "loss", detail: "Trained with cross-entropy on the true next token." }
+  ]}
+  edges={[["tok", "emb"], ["emb", "pos"], ["pos", "ln1"], ["ln1", "att"], ["att", "add1"], ["add1", "ln2"], ["ln2", "mlp"], ["mlp", "add2"], ["add2", "head"]]}
+/>
+
+## 2. Positional encoding
+
+<PosEncodingViz />
+
+## 3. Train a tiny GPT in your browser
+
+This is a real (very small) transformer: embedding, one causal self-attention head, an MLP, residuals, trained with backprop written in NumPy on a short text. It learns local patterns in a minute or two.
+
+<CodeCell
+  title="Tiny character-level transformer (NumPy, single head)"
+  code={`import numpy as np
+text = ("the cat sat on the mat. the dog sat on the log. the cat saw the dog. "
+        "the dog saw the cat. a cat and a dog sat on a mat. ") * 4
+chars = sorted(set(text)); V = len(chars); stoi = {c: i for i, c in enumerate(chars)}
+data = np.array([stoi[c] for c in text])
+T, D, H = 16, 32, 64                       # context, model width, MLP width
+rng = np.random.default_rng(0); p = lambda *s: rng.normal(0, 0.08, s)
+P = dict(E=p(V, D), pos=p(T, D), Wq=p(D, D), Wk=p(D, D), Wv=p(D, D), Wo=p(D, D), W1=p(D, H), W2=p(H, D), Wout=p(D, V))
+mask = np.triu(np.full((T, T), -1e9), 1)
+def forward(idx):
+    x0 = P["E"][idx] + P["pos"][:len(idx)]
+    q, k, v = x0 @ P["Wq"], x0 @ P["Wk"], x0 @ P["Wv"]
+    s = q @ k.T / np.sqrt(D) + mask[:len(idx), :len(idx)]
+    a = np.exp(s - s.max(1, keepdims=True)); a /= a.sum(1, keepdims=True)
+    x1 = x0 + (a @ v) @ P["Wo"]
+    h = np.maximum(0, x1 @ P["W1"]); x2 = x1 + h @ P["W2"]
+    logits = x2 @ P["Wout"]
+    return logits, (x0, q, k, v, a, x1, h, x2)
+def step(idx, tgt, lr):
+    logits, (x0, q, k, v, a, x1, h, x2) = forward(idx)
+    pr = np.exp(logits - logits.max(1, keepdims=True)); pr /= pr.sum(1, keepdims=True)
+    loss = -np.log(pr[np.arange(len(tgt)), tgt]).mean()
+    d = pr; d[np.arange(len(tgt)), tgt] -= 1; d /= len(tgt)
+    G = {"Wout": x2.T @ d}; dx2 = d @ P["Wout"].T
+    G["W2"] = h.T @ dx2; dh = dx2 @ P["W2"].T * (h > 0); G["W1"] = x1.T @ dh
+    dx1 = dx2 + dh @ P["W1"].T
+    G["Wo"] = (a @ v).T @ dx1; dav = dx1 @ P["Wo"].T
+    da = dav @ v.T; dv = a.T @ dav
+    ds = a * (da - (da * a).sum(1, keepdims=True)) / np.sqrt(D)
+    dq, dk = ds @ k, ds.T @ q
+    G["Wq"], G["Wk"], G["Wv"] = x0.T @ dq, x0.T @ dk, x0.T @ dv
+    dx0 = dx1 + dq @ P["Wq"].T + dk @ P["Wk"].T + dv @ P["Wv"].T
+    G["E"] = np.zeros_like(P["E"]); np.add.at(G["E"], idx, dx0); G["pos"] = np.zeros_like(P["pos"]); G["pos"][:len(idx)] = dx0
+    for n in P: P[n] -= lr * np.clip(G[n], -1, 1)
+    return loss
+def sample(start, n=60, temp=0.8):
+    idx = [stoi[c] for c in start]
+    for _ in range(n):
+        logits, _ = forward(np.array(idx[-T:]))
+        z = logits[-1] / temp; pz = np.exp(z - z.max()); pz /= pz.sum()
+        idx.append(rng.choice(V, p=pz))
+    return "".join(chars[i] for i in idx)
+for it in range(3001):
+    i = rng.integers(0, len(data) - T - 1)
+    loss = step(data[i:i + T], data[i + 1:i + T + 1], 0.1)
+    if it % 1000 == 0:
+        print(f"iter {it} loss {loss:.3f} | {sample('the ', 40)!r}")`}
+/>
+
+<CodeCell
+  title="The same architecture in PyTorch, at a bigger size (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn
+class Block(nn.Module):
+    def __init__(s, d, h):
+        super().__init__(); s.ln1, s.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        s.att = nn.MultiheadAttention(d, h, batch_first=True)
+        s.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
+    def forward(s, x):
+        T = x.size(1); m = torch.triu(torch.ones(T, T, dtype=torch.bool), 1)
+        a, _ = s.att(s.ln1(x), s.ln1(x), s.ln1(x), attn_mask=m)
+        x = x + a
+        return x + s.mlp(s.ln2(x))
+class GPT(nn.Module):
+    def __init__(s, V, d=128, h=4, L=4, T=64):
+        super().__init__(); s.tok, s.pos = nn.Embedding(V, d), nn.Embedding(T, d)
+        s.blocks = nn.Sequential(*[Block(d, h) for _ in range(L)]); s.ln, s.head = nn.LayerNorm(d), nn.Linear(d, V)
+    def forward(s, idx):
+        x = s.tok(idx) + s.pos(torch.arange(idx.size(1)))
+        return s.head(s.ln(s.blocks(x)))
+m = GPT(V=65)
+print("parameters:", sum(p.numel() for p in m.parameters()))
+print("logits shape for a batch of 2 x 64 tokens:", m(torch.randint(0, 65, (2, 64))).shape)`}
+/>
+
+## Try it live: count the parameters
+
+<ParamCounterLab />
+
+<BreakIt title="Ablate the model">
+
+In the NumPy code:
+
+1. Remove the positional embedding (`+ P["pos"]...`). The model can no longer tell order apart within the window, and loss stays higher.
+2. Remove the mask: training loss drops suspiciously fast (it can see the answer), but generation is garbage because at sampling time the future isn't there.
+3. Set `temp=0.1` vs `temp=2.0` in `sample` and compare the text.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What is a GPT-style model trained to do?"
+  options={["Classify sentiment", "Predict the next token", "Translate only", "Fill in a random masked word (that's BERT)"]}
+  answer={1}
+  explain="Everything else (chat, coding, reasoning) emerges from scaled next-token prediction plus fine-tuning."
+/>
+
+<Quiz
+  id="q2"
+  question="Why are residual connections essential in a transformer?"
+  options={["They add position information", "Gradients flow straight through", "They implement the softmax", "They reduce the vocabulary"]}
+  answer={1}
+  explain="Without them, deep stacks of attention and MLP layers are very hard to train."
+/>
+
+<Innovate>
+
+Extend the NumPy model with a second attention head or a second block (copy the forward/backward pattern). Does the loss go lower? Then change the training text to something of your own (a poem, your notes) and see what style it picks up. You are now modifying a transformer architecture.
+
+</Innovate>

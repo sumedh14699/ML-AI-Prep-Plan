@@ -1,0 +1,107 @@
+---
+id: decision-center
+title: "Decision Center: which model, when?"
+track: "Track 1: Classical ML"
+order: 20
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [gradient-boosting, svm, knn-naive-bayes, metrics]
+objectives:
+  - Pick a sensible starting model from data type, size and constraints
+  - Run several models on one problem and compare them fairly
+  - Weigh accuracy against speed, size and explainability
+---
+
+## 1. Ask the right questions first
+
+<DecisionCenterLab />
+
+<Diagram
+  title="The questions behind every model choice"
+  height={220}
+  nodes={[
+    { id: "d", label: "Data type?", x: 0, y: 0, kind: "data", detail: "Table, image, text, signal, graph, interaction." },
+    { id: "l", label: "Labels? How many?", x: 200, y: 0, kind: "data", detail: "None → unsupervised. Few → simple or pretrained models." },
+    { id: "c", label: "Constraints?", x: 400, y: 0, kind: "hw", detail: "Latency, memory, device, cost, privacy." },
+    { id: "e", label: "Must it explain itself?", x: 600, y: 0, kind: "app", detail: "Regulation, trust, debugging." },
+    { id: "b", label: "Baseline first", x: 300, y: 120, kind: "model", detail: "Simplest reasonable model and a dumb baseline; only then go fancier." }
+  ]}
+  edges={[["d", "b"], ["l", "b"], ["c", "b"], ["e", "b"]]}
+/>
+
+## 2. Same problem, five models
+
+Run all five on the same dataset in the trainer (switch model, press train if needed, then **＋ Log run**). Then open the **Experiments** page to compare.
+
+<ClassifierLab dataset="moons" model="logreg" />
+
+<CodeCell
+  title="A fair bake-off: same folds, same metric, timing included"
+  code={`import time, numpy as np
+from sklearn.datasets import make_classification
+from sklearn.model_selection import cross_validate
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
+X, y = make_classification(3000, n_features=20, n_informative=8, n_redundant=4, flip_y=0.03, class_sep=0.8, random_state=1)
+models = {
+ "logistic": make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+ "kNN": make_pipeline(StandardScaler(), KNeighborsClassifier(15)),
+ "SVM rbf": make_pipeline(StandardScaler(), SVC()),
+ "random forest": RandomForestClassifier(200, random_state=0, n_jobs=1),
+ "boosting": HistGradientBoostingClassifier(random_state=0)}
+print(f"{'model':14s} {'accuracy':>9s} {'fit s':>7s} {'predict s':>9s}")
+for name, m in models.items():
+    r = cross_validate(m, X, y, cv=5, scoring="accuracy")
+    print(f"{name:14s} {r['test_score'].mean():9.3f} {r['fit_time'].mean():7.3f} {r['score_time'].mean():9.4f}")`}
+/>
+
+<CompareLab
+  title="Model families at a glance"
+  columns={["Model", "Best for", "Data needed", "Compute", "Explainable?", "Watch out for"]}
+  rows={[
+    ["Linear / logistic", "Baselines, linear effects", "Small", "Tiny", "Yes", "Curves need features"],
+    ["kNN", "Small data, odd shapes", "Small–medium", "Slow predict", "Somewhat", "Scaling, high dimensions"],
+    ["SVM", "Medium data, clear margins", "Small–medium", "Grows fast", "Linear: yes", "Scaling, kernel choice"],
+    ["Decision tree", "Readable rules", "Small–medium", "Small", "Yes", "Overfits when deep"],
+    ["Random forest", "Robust baseline", "Medium", "Medium", "Partly", "Big models, no extrapolation"],
+    ["Gradient boosting", "Best on tables", "Medium–large", "Medium", "With SHAP", "Needs early stopping"],
+    ["Neural network", "Images, text, audio", "Large or pretrained", "High", "No", "Tuning, data hunger"]
+  ]}
+/>
+
+## Try it live: choosing a model family
+
+<ModelPickerLab />
+
+<BreakIt title="An unfair comparison">
+
+Give one model a tuned setup and the others defaults, or evaluate them on different splits, and you can make any model "win". In the code, change the kNN to `KNeighborsClassifier(1)` without scaling: it suddenly looks terrible. Fair comparisons use the same folds, same preprocessing budget and the same metric.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="50,000 rows of mixed numeric/categorical customer data; predict churn. Best first serious model?"
+  options={["A transformer", "Boosted trees", "k-means", "A GAN"]}
+  answer={1}
+  explain="Boosting is the strongest default for tabular data; the baseline tells you how much it actually adds."
+/>
+
+<Quiz
+  id="q2"
+  question="Two models score 0.912 and 0.915. The first is a 20 KB logistic regression, the second a 300 MB ensemble. For a microcontroller, choose…"
+  options={["The ensemble, it scored higher", "The logistic regression", "Neither", "Average them"]}
+  answer={1}
+  explain="Check whether the gap exceeds the cross-validation spread; constraints like memory are part of the objective."
+/>
+
+<Innovate>
+
+Write a decision tree of your own for a domain you know (e.g. "sensor data from factory machines"). Which questions would you add to the one above? Contributing such domain-specific guides is how teams build institutional ML knowledge.
+
+</Innovate>

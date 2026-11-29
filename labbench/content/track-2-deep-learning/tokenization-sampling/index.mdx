@@ -1,0 +1,103 @@
+---
+id: tokenization-sampling
+title: Tokenization and sampling
+track: "Track 2: Deep Learning"
+order: 13
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [transformer]
+objectives:
+  - Explain how BPE tokenizers split text and why it matters
+  - Control generation with temperature, top-k and top-p
+  - Connect token counts to cost, context limits and odd model behaviour
+---
+
+## 1. Models read tokens, not words
+
+<TokenizerLab />
+
+<Diagram
+  title="From text to tokens and back"
+  height={190}
+  nodes={[
+    { id: "t", label: "Text", x: 0, y: 60, kind: "data", detail: "'Unbelievable sensors!'" },
+    { id: "tok", label: "Tokenizer", x: 170, y: 60, kind: "model", detail: "BPE / SentencePiece split into frequent pieces: 'Un', 'believ', 'able', ' sensors', '!'" },
+    { id: "ids", label: "Token IDs", x: 340, y: 60, kind: "data", detail: "[1844, 9934, 481, 15736, 0]" },
+    { id: "lm", label: "Language model", x: 510, y: 60, kind: "model", detail: "Predicts a probability for each of ~32k–200k tokens." },
+    { id: "dec", label: "Sample + decode", x: 680, y: 60, kind: "app", detail: "Pick a token, append, repeat; IDs → text." }
+  ]}
+  edges={[["t", "tok"], ["tok", "ids"], ["ids", "lm"], ["lm", "dec"], ["dec", "ids", "loop"]]}
+/>
+
+<Callout kind="note" title="Why tokenization explains odd behaviour">
+
+- Counting letters in "strawberry" is hard: the model sees 2–3 tokens, not 10 letters.
+- Numbers split unpredictably ("12345" might be "123" + "45"), which hurts arithmetic.
+- Non-English text often uses more tokens per word, so it costs more and fits less in the context.
+- Rule of thumb for English: 1 token ≈ ¾ of a word ≈ 4 characters.
+
+</Callout>
+
+## 2. Choosing the next token
+
+<SamplingLab />
+
+<CodeCell
+  title="Greedy vs sampling vs nucleus on a toy language model"
+  code={`import numpy as np
+rng = np.random.default_rng(3)
+nxt = {"the": {"cat": 4, "dog": 3, "sensor": 2, "banana": .2}, "cat": {"sat": 4, "ran": 2, "slept": 2},
+       "dog": {"ran": 4, "sat": 2, "barked": 3}, "sensor": {"reads": 5, "failed": 1}, "sat": {"on": 6, "quietly": 1},
+       "ran": {"to": 4, "away": 3}, "on": {"the": 8}, "to": {"the": 8}, "reads": {"the": 3, "zero": 2}}
+def gen(temp=1.0, top_p=1.0, n=8):
+    w, out = "the", ["the"]
+    for _ in range(n):
+        if w not in nxt: break
+        toks = list(nxt[w]); logits = np.log(np.array(list(nxt[w].values()), float))
+        if temp == 0: w = toks[int(np.argmax(logits))]
+        else:
+            p = np.exp(logits / temp); p /= p.sum()
+            order = np.argsort(-p); keep = order[: np.searchsorted(np.cumsum(p[order]), top_p) + 1]
+            q = np.zeros_like(p); q[keep] = p[keep]; q /= q.sum()
+            w = toks[rng.choice(len(toks), p=q)]
+        out.append(w)
+    return " ".join(out)
+print("greedy (T=0):    ", gen(0))
+for t in [0.7, 1.5]:
+    print(f"T={t}:", [gen(t) for _ in range(2)])
+print("top-p 0.5:       ", [gen(1.0, 0.5) for _ in range(2)])`}
+/>
+
+## Try it live: byte-pair encoding
+
+<BPEMergeLab />
+
+<BreakIt title="Degenerate text">
+
+1. Greedy decoding (T = 0) on a real model often loops ("the the the…" or a repeated sentence), because the most likely next token keeps pointing back. That's why chat apps sample with T ≈ 0.7 and top-p ≈ 0.9.
+2. In the sampling lab set T = 3 and sample 20: "purple" and "banana" start appearing. High temperature flattens the distribution until nonsense becomes likely.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Temperature 0.2 compared with 1.0 makes outputs…"
+  options={["More random", "More deterministic", "Longer", "In another language"]}
+  answer={1}
+  explain="Logits are divided by T before softmax; small T sharpens the distribution."
+/>
+
+<Quiz
+  id="q2"
+  question="Top-p = 0.9 means…"
+  options={["Always pick the top token", "Sample from the top 90% mass", "Use 90% of the vocabulary", "Repeat 90% of the time"]}
+  answer={1}
+  explain="Nucleus sampling adapts the candidate set: tiny when the model is sure, larger when it's uncertain."
+/>
+
+<Innovate>
+
+Implement a **repetition penalty** in the toy generator: divide the probability of any token already in the output by 1.5 before sampling. Does greedy decoding stop looping? Real inference engines (llama.cpp, Ollama) expose exactly this option.
+
+</Innovate>

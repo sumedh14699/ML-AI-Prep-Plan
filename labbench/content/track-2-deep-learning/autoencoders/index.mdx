@@ -1,0 +1,95 @@
+---
+id: autoencoders
+title: Autoencoders and VAEs
+track: "Track 2: Deep Learning"
+order: 14
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [pca-and-umap, mlp-and-activations]
+objectives:
+  - Compress data through a bottleneck and reconstruct it
+  - Use reconstruction error for anomaly detection and denoising
+  - Explain how a VAE makes the latent space smooth enough to generate from
+---
+
+## 1. Squeeze, then rebuild
+
+An autoencoder is two networks: an **encoder** squeezes the input into a small latent code, a **decoder** rebuilds the input from it. Trained only to reconstruct, it must learn what matters about the data.
+
+<Diagram
+  title="Autoencoder vs VAE"
+  height={240}
+  steps={[
+    { text: "Encoder: input (e.g. 784 pixels) → small latent code z (e.g. 2–32 numbers).", active: ["x", "enc", "z"] },
+    { text: "Decoder: z → reconstruction x̂. Loss = reconstruction error between x and x̂.", active: ["z", "dec", "xh"] },
+    { text: "VAE: the encoder outputs a mean and a spread (a little cloud), and we sample z from it.", active: ["enc", "mu"] },
+    { text: "VAE loss adds a KL term pulling every cloud toward a standard normal. Clouds overlap and fill the space, so any z decodes to something plausible: you can generate.", active: ["mu", "z", "kl"] }
+  ]}
+  nodes={[
+    { id: "x", label: "Input x", x: 0, y: 80, kind: "data", detail: "Image, sensor window, …" },
+    { id: "enc", label: "Encoder", x: 160, y: 80, kind: "model", detail: "Shrinking layers." },
+    { id: "mu", label: "μ, σ (VAE only)", x: 320, y: 0, kind: "model", detail: "A distribution, not a point." },
+    { id: "z", label: "Latent z", x: 320, y: 120, kind: "data", detail: "The bottleneck." },
+    { id: "kl", label: "KL penalty (VAE)", x: 480, y: 0, kind: "loss", detail: "Keeps the latent space well-organized." },
+    { id: "dec", label: "Decoder", x: 480, y: 120, kind: "model", detail: "Growing layers." },
+    { id: "xh", label: "Reconstruction x̂", x: 640, y: 120, kind: "data", detail: "Compared with x." }
+  ]}
+  edges={[["x", "enc"], ["enc", "mu"], ["enc", "z"], ["mu", "z"], ["mu", "kl"], ["z", "dec"], ["dec", "xh"]]}
+/>
+
+<LatentSpaceViz />
+
+<CodeCell
+  title="A linear autoencoder on digits, and anomaly scores from reconstruction error"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+X, y = load_digits(return_X_y=True); X = X / 16.0
+normal = X[y != 7]; sevens = X[y == 7]                 # train on everything except 7s
+mu = normal.mean(0); Xc = normal - mu
+rng = np.random.default_rng(0); k = 12
+E = rng.normal(0, .1, (64, k)); Dm = rng.normal(0, .1, (k, 64))
+for epoch in range(300):                               # gradient descent on reconstruction MSE
+    Z = Xc @ E; R = Z @ Dm; G = 2 * (R - Xc) / len(Xc)
+    gD = Z.T @ G; gE = Xc.T @ (G @ Dm.T)
+    E -= 0.5 * gE; Dm -= 0.5 * gD
+err = lambda A: (((A - mu) @ E @ Dm - (A - mu)) ** 2).mean(1)
+print("mean reconstruction error, digits seen in training:", err(normal).mean().round(4))
+print("mean reconstruction error, unseen digit 7:        ", err(sevens).mean().round(4))
+thr = np.percentile(err(normal), 95)
+print("share of 7s flagged as anomalies at the 95th-percentile threshold:", (err(sevens) > thr).mean().round(2))`}
+/>
+
+## Try it live: the bottleneck
+
+<BottleneckDenoiseLab />
+
+<BreakIt title="Make the bottleneck useless">
+
+1. Set `k = 64` (no bottleneck): reconstruction becomes nearly perfect for everything, including 7s, so anomaly detection stops working. The squeeze is the point.
+2. Set `k = 1`: everything reconstructs as a blurry average, and normal digits look anomalous too.
+3. In the latent playground, switch to **autoencoder** and click in the gaps between training codes: garbage. That's why plain autoencoders don't generate well.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="How does an autoencoder detect anomalies?"
+  options={["It is trained on labelled anomalies", "High reconstruction error", "It counts pixels", "It uses k-means"]}
+  answer={1}
+  explain="Trained only on normal examples, the model has no good code for things it has never seen."
+/>
+
+<Quiz
+  id="q2"
+  question="What does the KL term in a VAE do?"
+  options={["Speeds up training", "Regularizes the latent space", "Removes the decoder", "Makes reconstructions sharper"]}
+  answer={1}
+  explain="That regularity is what lets you sample z ~ N(0, I) and decode new data. The trade-off is often blurrier reconstructions."
+/>
+
+<Innovate>
+
+Make it a **denoising** autoencoder: add Gaussian noise to the inputs but compute the loss against the clean images. Does it reconstruct clean digits from noisy ones? Denoising is the core idea that diffusion models scale up.
+
+</Innovate>

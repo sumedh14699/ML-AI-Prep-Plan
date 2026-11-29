@@ -1,0 +1,92 @@
+---
+id: svm
+title: Support vector machines and kernels
+track: "Track 1: Classical ML"
+order: 11
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [logistic-regression]
+objectives:
+  - Explain the maximum-margin idea and support vectors
+  - Understand the C parameter as a softness knob
+  - See how kernels create non-linear boundaries without explicit features
+---
+
+## 1. The widest street
+
+Many lines separate two clouds. An SVM picks the one with the **widest margin** (the widest empty street between classes). Only the points on the edge of the street, the **support vectors**, define it.
+
+<SVMLab />
+
+<Diagram
+  title="Hinge loss: what an SVM minimizes"
+  height={230}
+  nodes={[
+    { id: "m", label: "Margin term ½‖w‖²", x: 0, y: 0, kind: "model", detail: "Small w = wide margin (width 2/‖w‖)." },
+    { id: "h", label: "C · Σ hinge(yᵢ·f(xᵢ))", x: 0, y: 120, kind: "loss", detail: "hinge(z) = max(0, 1 − z): zero for points safely outside the margin, growing for violations." },
+    { id: "t", label: "Trade-off via C", x: 300, y: 60, kind: "other", detail: "Large C: few violations, narrow margin (risk overfitting). Small C: tolerant, wide margin." }
+  ]}
+  edges={[["m", "t"], ["h", "t"]]}
+/>
+
+<FunctionPlotLab
+  title="Hinge vs logistic loss (as a function of the margin y·f(x))"
+  fns={[
+    { name: "hinge", f: (z) => Math.max(0, 1 - z) },
+    { name: "logistic", f: (z) => Math.log(1 + Math.exp(-z)) / Math.log(2) },
+    { name: "0-1 loss", f: (z) => (z < 0 ? 1 : 0) }
+  ]}
+  domain={[-3, 3]}
+  yDomain={[0, 4]}
+  xLabel="margin y·f(x)"
+  yLabel="loss"
+  derivative={false}
+/>
+
+<CodeCell
+  title="Linear vs RBF kernel on curved data"
+  code={`from sklearn.datasets import make_moons
+from sklearn.svm import SVC
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+X, y = make_moons(400, noise=0.2, random_state=0)
+for kernel, C in [("linear", 1), ("rbf", 0.1), ("rbf", 1), ("rbf", 100)]:
+    m = make_pipeline(StandardScaler(), SVC(kernel=kernel, C=C))
+    s = cross_val_score(m, X, y, cv=5).mean()
+    n_sv = m.fit(X, y)[-1].n_support_.sum()
+    print(f"{kernel:6s} C={C:<5} CV acc {s:.3f}  support vectors {n_sv}")`}
+/>
+
+## Try it live: the kernel trick
+
+<KernelLiftLab />
+
+<BreakIt title="Forget to scale">
+
+SVMs (like kNN) use distances. Multiply one feature by 1000 in the code (`X[:, 0] *= 1000`) and remove the scaler: accuracy collapses because the margin is dominated by one axis. Always standardize features for SVMs.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which training points determine an SVM's boundary?"
+  options={["All training points equally", "Only the support vectors", "The class means", "Only the outliers"]}
+  answer={1}
+  explain="Points far from the street have zero hinge loss and no influence. Removing them would not change the model."
+/>
+
+<Quiz
+  id="q2"
+  question="What does the kernel trick do?"
+  options={["It speeds up gradient descent", "Similarity in a lifted space", "It removes noise from the labels", "It picks C automatically"]}
+  answer={1}
+  explain="A kernel k(x, z) equals a dot product in some feature space. The RBF kernel corresponds to an infinite-dimensional space."
+/>
+
+<Innovate>
+
+SVMs scale roughly with the square of the number of rows. For 1 million rows they become impractical. Look up "kernel approximation" (Random Fourier Features / sklearn RBFSampler) and try it in the code: map X with RBFSampler, then train a linear SVM. You get most of the benefit at linear cost.
+
+</Innovate>

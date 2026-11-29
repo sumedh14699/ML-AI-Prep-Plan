@@ -1,0 +1,109 @@
+---
+id: wireless
+title: "Wireless: Wi-Fi, BLE, LoRa, Zigbee/Thread, cellular"
+track: "Track 5: IoT"
+order: 16
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [networking-basics, low-power]
+objectives:
+  - Compare radios by range, data rate, power and cost
+  - Understand the range–data rate–power triangle
+  - Pick the right radio for a deployment
+---
+
+## 1. You can't have it all
+
+<Diagram
+  title="The radio trade-off triangle"
+  height={220}
+  nodes={[
+    { id: "range", label: "Long range", x: 220, y: 0, kind: "net", detail: "LoRa: kilometres. Cellular: anywhere with coverage." },
+    { id: "rate", label: "High data rate", x: 0, y: 140, kind: "net", detail: "Wi-Fi: tens of Mbit/s (video, firmware updates)." },
+    { id: "power", label: "Low power", x: 440, y: 140, kind: "net", detail: "BLE, LoRa, Zigbee: years on a coin cell or AA batteries." }
+  ]}
+  edges={[["range", "rate", "pick two"], ["rate", "power"], ["power", "range"]]}
+/>
+
+<CompareLab
+  title="IoT radios compared (typical values)"
+  columns={["Radio", "Range", "Data rate", "Power", "Topology", "Best for"]}
+  rows={[
+    ["Wi-Fi (2.4 GHz)", "~30–50 m indoors", "1–100+ Mbit/s", "High (100+ mA TX)", "Star via router", "Mains-powered devices, cameras, OTA updates"],
+    ["Bluetooth LE", "~10–50 m", "~1 Mbit/s", "Very low", "Point-to-point / mesh", "Wearables, phone-configured gadgets, beacons"],
+    ["Zigbee / Thread", "~10–30 m per hop", "250 kbit/s", "Low", "Mesh (routes through mains devices)", "Smart-home sensors, lights (Thread underlies Matter)"],
+    ["LoRa / LoRaWAN", "2–15 km", "0.3–50 kbit/s", "Very low", "Star to gateways", "Farms, cities, remote sensors sending tiny packets"],
+    ["NB-IoT / LTE-M", "Cellular coverage", "~20–300 kbit/s", "Low–medium", "Cell network (SIM)", "Trackers, meters, places without Wi-Fi"],
+    ["ESP-NOW", "~100–200 m", "~1 Mbit/s", "Low", "Peer-to-peer (ESP32s)", "Simple ESP-to-ESP links without a router"]
+  ]}
+/>
+
+<FormulaLab
+  title="LoRa: spreading factor trades range for airtime"
+  inputs={[
+    { id: "sf", label: "Spreading factor (SF)", min: 7, max: 12, step: 1, value: 9 },
+    { id: "bytes", label: "Payload", min: 1, max: 51, step: 1, value: 12, unit: "bytes" },
+    { id: "bw", label: "Bandwidth (kHz)", options: [{ label: "125 kHz", value: 125 }, { label: "250 kHz", value: 250 }], value: 125 }
+  ]}
+  compute={(v) => {
+    const Ts = 2 ** v.sf / (v.bw * 1000);
+    const de = v.sf >= 11 && v.bw === 125 ? 1 : 0;
+    const nPayload = 8 + Math.max(Math.ceil((8 * v.bytes - 4 * v.sf + 28 + 16) / (4 * (v.sf - 2 * de))) * 5, 0);
+    const airtime = (12.25 + nPayload) * Ts * 1000;
+    const sens = -123 - (v.sf - 7) * 2.5;
+    const perHour = (3600 * 1000 * 0.01) / airtime;
+    return {
+      outputs: [
+        { label: "Time on air", value: airtime, unit: "ms" },
+        { label: "Receiver sensitivity (≈)", value: sens, unit: "dBm" },
+        { label: "Max messages/hour at 1% duty cycle (EU rule)", value: perHour, digits: 0 }
+      ],
+      plot: { series: [{ name: "airtime (ms)", pts: [7, 8, 9, 10, 11, 12].map((sf) => [sf, ((12.25 + 8 + Math.max(Math.ceil((8 * v.bytes - 4 * sf + 44) / (4 * (sf - 2 * (sf >= 11 && v.bw === 125 ? 1 : 0)))) * 5, 0)) * (2 ** sf / (v.bw * 1000))) * 1000]) }], xLabel: "spreading factor", yLabel: "ms", vLines: [{ x: v.sf, label: "you" }] },
+      note: "Each SF step roughly doubles airtime (and battery use) but gains ~2.5 dB of sensitivity, i.e. more range. Formula from the Semtech SX127x datasheet (CRC on, explicit header, coding rate 4/5)."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Radio range from a link budget (free-space path loss)"
+  code={`import math
+def fspl_db(d_m, f_mhz):
+    return 20 * math.log10(d_m) + 20 * math.log10(f_mhz) - 27.55
+for name, f, tx_dbm, sens_dbm in [("Wi-Fi 2.4 GHz", 2400, 20, -90), ("BLE", 2400, 4, -95), ("LoRa 868 MHz SF12", 868, 14, -137)]:
+    budget = tx_dbm - sens_dbm
+    d = 10 ** ((budget + 27.55 - 20 * math.log10(f)) / 20)
+    print(f"{name:20s} link budget {budget:4d} dB -> free-space range {d/1000:8.1f} km (walls/terrain cut this a lot)")`}
+/>
+
+## Try it live: which radio reaches?
+
+<LinkBudgetLab />
+
+<BreakIt title="Wrong radio, wrong battery">
+
+Use Wi-Fi for a field sensor 2 km from the house: no signal. Use LoRa SF12 for a camera: one photo would take hours of airtime (and breaks duty-cycle rules). Use BLE without a phone or gateway nearby: nobody receives it. Matching the radio to the deployment is a design decision, not a detail.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A soil sensor in a field 3 km away sends 10 bytes every 15 minutes on batteries. Best radio?"
+  options={["Wi-Fi", "LoRa/LoRaWAN", "Bluetooth Classic", "Ethernet"]}
+  answer={1}
+  explain="Long range, tiny payloads, rare messages, battery: LoRa's sweet spot."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do Zigbee/Thread networks work well in houses?"
+  options={["They use far more power", "Mains-powered nodes relay messages", "They need no batteries at all", "They are faster than Wi-Fi"]}
+  answer={1}
+  explain="Mesh routing hops around walls; battery sensors stay asleep while plugged-in devices route."
+/>
+
+<Innovate>
+
+Choose radios for three greenhouse devices: a camera (mains power), a soil sensor in a pot (battery), and a weather station 500 m away on a pole (solar). Justify each choice by range, data rate and power, and say what gateway each needs.
+
+</Innovate>

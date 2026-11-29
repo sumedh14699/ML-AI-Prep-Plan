@@ -1,0 +1,94 @@
+---
+id: vision-app
+title: Build a vision app
+track: "Track 4: AI Applications"
+order: 7
+level: intermediate
+tier: 2
+est_minutes: 50
+prereqs: [cnns, transfer-learning]
+objectives:
+  - Train a custom image classifier from your own examples
+  - Understand detection (boxes) vs classification vs segmentation
+  - Run a pretrained YOLO detector locally on images or a webcam
+---
+
+## 1. Teach your computer to see, in two minutes
+
+Draw (or use the webcam), add examples for each class, then test on new drawings. Everything runs in your browser; images never leave the device.
+
+<WebcamClassifierLab />
+
+<Diagram
+  title="Three vision tasks"
+  height={220}
+  nodes={[
+    { id: "cls", label: "Classification", x: 0, y: 60, kind: "model", detail: "One label per image: 'healthy leaf' vs 'diseased'. Simplest; fine-tune a pretrained CNN/ViT." },
+    { id: "det", label: "Object detection", x: 240, y: 60, kind: "model", detail: "Boxes + labels for every object: 'person at (x,y,w,h)'. YOLO, RT-DETR. Needs box annotations." },
+    { id: "seg", label: "Segmentation", x: 480, y: 60, kind: "model", detail: "A label per pixel: exact leaf area that's diseased. U-Net, SAM (Segment Anything) for zero-shot masks." }
+  ]}
+  edges={[["cls", "det"], ["det", "seg"]]}
+/>
+
+<CodeCell
+  title="Object detection with a pretrained YOLO (local server; downloads ~6 MB weights once)"
+  runtime="server"
+  code={`# pip install ultralytics
+from ultralytics import YOLO
+import urllib.request, os
+model = YOLO("yolov8n.pt")                                   # nano model: fast on CPU
+img = "bus.jpg"
+if not os.path.exists(img):
+    urllib.request.urlretrieve("https://ultralytics.com/images/bus.jpg", img)
+results = model(img, verbose=False)[0]
+for box in results.boxes:
+    name = results.names[int(box.cls)]; conf = float(box.conf)
+    x1, y1, x2, y2 = [round(v) for v in box.xyxy[0].tolist()]
+    print(f"{name:10s} {conf:.2f}  box=({x1},{y1})-({x2},{y2})")
+results.save(filename="bus_detected.jpg")                    # image with boxes drawn
+print("saved bus_detected.jpg; for a webcam: model(source=0, show=True)")`}
+/>
+
+<Callout kind="tip" title="Your own detector, end to end">
+
+1. Collect 100–300 photos per object in realistic conditions (lighting, angles, backgrounds).
+2. Label boxes with a free tool (Label Studio, CVAT) and export in YOLO format.
+3. `model.train(data="data.yaml", epochs=50, imgsz=640)` starting from `yolov8n.pt`.
+4. Evaluate mAP on a held-out set, then look at the failures.
+5. Export to ONNX (`model.export(format="onnx")`) for deployment (see the Deployment lesson).
+
+The starter project is in `labs/vision-yolo/`.
+
+</Callout>
+
+## Try it live: boxes, IoU and NMS
+
+<IoUNmsLab />
+
+<BreakIt title="Shortcut learning">
+
+Train the sketch classifier with all "circle" examples drawn small in the top-left and all "line" examples drawn large in the middle. Then draw a large circle in the middle: it's classified as "line". The model learned position and size, not shape. Real vision models do the same with backgrounds (cows on grass, camels on sand). Vary everything that shouldn't matter.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="You need to count apples on a tree from photos. Which task?"
+  options={["Image classification", "Object detection", "Text generation", "Clustering"]}
+  answer={1}
+  explain="Counting needs each instance located; classification gives one label per image."
+/>
+
+<Quiz
+  id="q2"
+  question="Why can the browser classifier learn from just 5 examples per class here, but would fail on real photos?"
+  options={["Browsers are special", "Photos vary far more", "kNN is always perfect", "Photos are smaller"]}
+  answer={1}
+  explain="Raw-pixel kNN works on toy data. Real apps use pretrained features (transfer learning)."
+/>
+
+<Innovate>
+
+Plan a vision app for your greenhouse: detect yellow leaves or ripe tomatoes from a cheap camera. Define the classes, how you'd collect and label 200 images, the model (classification or detection), and where it runs (laptop, Raspberry Pi, ESP32-CAM).
+
+</Innovate>

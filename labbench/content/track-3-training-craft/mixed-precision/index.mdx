@@ -1,0 +1,105 @@
+---
+id: mixed-precision
+title: Number formats and efficient training
+track: "Track 3: Training Craft & Innovation"
+order: 6
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [optimizers]
+objectives:
+  - Read float32, float16, bfloat16 and fp8 bit layouts
+  - Use mixed precision safely (loss scaling, bf16)
+  - Fit bigger training runs with gradient accumulation and checkpointing
+---
+
+## 1. Range vs precision
+
+<FloatFormatLab />
+
+<Diagram
+  title="Mixed-precision training"
+  height={220}
+  steps={[
+    { text: "Keep a master copy of the weights in float32.", active: ["master"] },
+    { text: "Cast to fp16/bf16 for the forward and backward passes: tensor cores run 2–8× faster and activations take half the memory.", active: ["master", "half"] },
+    { text: "With fp16, multiply the loss by a scale factor (e.g. 1024) before backprop so tiny gradients don't underflow to zero; unscale before the update. bf16 usually doesn't need this.", active: ["half", "scale"] },
+    { text: "Apply the update to the float32 master weights.", active: ["scale", "master"] }
+  ]}
+  nodes={[
+    { id: "master", label: "float32 master weights", x: 0, y: 60, kind: "model", detail: "Precision for tiny updates." },
+    { id: "half", label: "fp16 / bf16 compute", x: 230, y: 60, kind: "hw", detail: "Fast matrix multiplies." },
+    { id: "scale", label: "Loss scaling (fp16)", x: 460, y: 60, kind: "loss", detail: "Avoids gradient underflow." }
+  ]}
+  edges={[["master", "half"], ["half", "scale"], ["scale", "master", "update"]]}
+/>
+
+<CodeCell
+  title="Underflow and why bf16 is popular (NumPy)"
+  code={`import numpy as np
+g = np.float32(3e-8)                                   # a small but real gradient
+print("float32:", g, "-> float16:", np.float16(g), "(underflows to 0)")
+print("with loss scaling ×1024:", np.float16(g * 1024) / 1024)
+w = np.float16(1.0)
+print("1.0 + 0.0001 in float16 =", w + np.float16(1e-4), "(update lost: not enough precision)")
+print("float16 max:", np.finfo(np.float16).max, " float32 max:", np.finfo(np.float32).max)
+def to_bf16(x):                                         # bfloat16 = top 16 bits of float32
+    bits = np.atleast_1d(np.float32(x)).view(np.uint32) & np.uint32(0xFFFF0000)   # keep sign, exponent, 7 mantissa bits
+    return float(bits.view(np.float32)[0])
+print("bf16 of 3e-8 keeps its exponent:", to_bf16(3e-8), "  bf16 of 70000:", to_bf16(70000.0))`}
+/>
+
+<FormulaLab
+  title="Fitting a training run in memory"
+  inputs={[
+    { id: "params", label: "Model parameters (millions)", min: 10, max: 3000, value: 350, log: true },
+    { id: "batch", label: "Desired batch size", min: 8, max: 512, value: 64, log: true },
+    { id: "micro", label: "Micro-batch that fits in memory", min: 1, max: 64, value: 8, log: true },
+    { id: "ckpt", label: "Activation checkpointing (0 = off, 1 = on)", min: 0, max: 1, step: 1, value: 0 }
+  ]}
+  compute={(v) => {
+    const states = (v.params * 1e6 * 16) / 1e9;
+    const actPer = (v.params * 1e6 * 0.02 * (v.ckpt ? 0.25 : 1)) / 1e9;
+    const accum = Math.ceil(v.batch / Math.max(1, Math.round(v.micro)));
+    return {
+      outputs: [
+        { label: "Weights + grads + Adam states (mixed precision)", value: states, unit: "GB" },
+        { label: "Activations per micro-batch (rough)", value: actPer * v.micro, unit: "GB" },
+        { label: "Gradient accumulation steps", value: accum, digits: 0 }
+      ],
+      note: "Gradient accumulation sums gradients over several micro-batches before one optimizer step, giving a large effective batch without the memory. Checkpointing recomputes activations during backward to save memory at ~30% extra compute. Rough illustrative numbers."
+    };
+  }}
+/>
+
+## Try it live: number formats
+
+<PrecisionLab />
+
+<BreakIt title="Overflow">
+
+Type **70000** into the format lab: fp16 overflows to infinity, while bf16 survives (with less precision). A single inf in a loss or activation turns into NaN everywhere on the next step. That's the classic mixed-precision failure, and the reason bf16 became the default on modern GPUs.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="bfloat16 vs float16: what's the trade-off?"
+  options={["bf16 has more precision than fp16", "bf16 keeps range, loses precision", "They behave identically", "bf16 is an 8-bit format"]}
+  answer={1}
+  explain="Range matters more for training stability, which is why bf16 rarely needs loss scaling."
+/>
+
+<Quiz
+  id="q2"
+  question="Gradient accumulation lets you…"
+  options={["Train faster per optimizer step", "Simulate a larger batch", "Skip backpropagation entirely", "Switch to float8 arithmetic"]}
+  answer={1}
+  explain="Memory scales with the micro-batch; the optimizer sees the effective batch."
+/>
+
+<Innovate>
+
+In the code cell, implement stochastic rounding for fp16 (round up or down randomly in proportion to the distance). Show that adding 1e-4 to 1.0 ten thousand times now gets close to 2.0 on average, while round-to-nearest stays at 1.0. Low-precision training research uses exactly this trick.
+
+</Innovate>

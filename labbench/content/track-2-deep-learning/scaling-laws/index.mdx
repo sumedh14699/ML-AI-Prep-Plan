@@ -1,0 +1,98 @@
+---
+id: scaling-laws
+title: Scaling laws
+track: "Track 2: Deep Learning"
+order: 22
+level: advanced
+tier: 1
+est_minutes: 30
+prereqs: [transformer]
+objectives:
+  - Read power-law relationships between loss, parameters, data and compute
+  - Split a compute budget between model size and data (compute-optimal training)
+  - Know the limits of scaling predictions
+---
+
+## 1. Bigger, predictably better
+
+Language-model loss falls as a smooth power law in model size N, data D and compute C. That predictability is why labs can plan billion-dollar training runs from small experiments.
+
+<FormulaLab
+  title="Loss as a function of parameters and tokens (Chinchilla-style fit)"
+  inputs={[
+    { id: "n", label: "Parameters N (billions)", min: 0.1, max: 500, value: 7, log: true },
+    { id: "d", label: "Training tokens D (billions)", min: 10, max: 20000, value: 2000, log: true }
+  ]}
+  compute={(v) => {
+    const E = 1.69, A = 406.4, B = 410.7, al = 0.34, be = 0.28;
+    const L = (n, d) => E + A / (n * 1e9) ** al + B / (d * 1e9) ** be;
+    const ns = Array.from({ length: 40 }, (_, i) => 0.1 * 1.25 ** i);
+    return {
+      outputs: [
+        { label: "Predicted loss", value: L(v.n, v.d), digits: 3 },
+        { label: "Compute ≈ 6·N·D", value: 6 * v.n * 1e9 * v.d * 1e9, unit: "FLOPs" },
+        { label: "Tokens per parameter", value: v.d / v.n, tone: v.d / v.n < 15 ? "warn" : "ok" }
+      ],
+      plot: { series: [{ name: `loss vs N at D=${Math.round(v.d)}B`, pts: ns.map((n) => [Math.log10(n), L(n, v.d)]) }], xLabel: "log10(parameters in billions)", yLabel: "loss", vLines: [{ x: Math.log10(v.n), label: "you" }] },
+      note: "Constants from Hoffmann et al. (2022). The compute-optimal ratio is roughly 20 tokens per parameter; today's small models are often trained far past it because inference cost favours smaller models."
+    };
+  }}
+/>
+
+<Diagram
+  title="What scaling laws do and don't tell you"
+  height={210}
+  nodes={[
+    { id: "y1", label: "Predict loss at larger scale", x: 0, y: 0, kind: "app", detail: "Fit on small runs, extrapolate a few orders of magnitude." },
+    { id: "y2", label: "Allocate compute", x: 260, y: 0, kind: "app", detail: "How big a model for the budget, how much data." },
+    { id: "n1", label: "Specific abilities", x: 0, y: 120, kind: "loss", detail: "Some skills appear abruptly on benchmarks even when loss improves smoothly." },
+    { id: "n2", label: "Data limits", x: 260, y: 120, kind: "loss", detail: "High-quality text is finite; repeated data gives diminishing returns." },
+    { id: "n3", label: "Inference cost", x: 520, y: 60, kind: "hw", detail: "A model trained 'compute-optimally' may be too expensive to serve; smaller, longer-trained models are cheaper to run." }
+  ]}
+  edges={[["y1","y2","so you can"],["n1","n2","limited by"],["n2","n3","and"],["y2","n3","but ignores"]]}
+/>
+
+<CodeCell
+  title="Fit a power law to your own small experiments"
+  code={`import numpy as np
+# pretend you trained 5 small models and measured validation loss
+N = np.array([1e6, 3e6, 1e7, 3e7, 1e8])
+loss = np.array([4.20, 3.81, 3.45, 3.18, 2.95])
+E = 1.8                                           # assumed irreducible loss
+slope, intercept = np.polyfit(np.log(N), np.log(loss - E), 1)
+print(f"fitted: loss ≈ {E} + {np.exp(intercept):.1f} · N^{slope:.3f}")
+for n in [1e9, 1e10]:
+    print(f"predicted loss at N = {n:.0e}: {E + np.exp(intercept) * n ** slope:.3f}")`}
+/>
+
+## Try it live: spend a compute budget
+
+<ScalingLab />
+
+<BreakIt title="Starve the model of data">
+
+In the calculator set N = 70B but D = 100B tokens (1.4 tokens per parameter). The loss is worse than a 7B model trained on 2T tokens, with 10× more parameters. Early large models were undertrained exactly like this until the Chinchilla paper corrected the recipe.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A power law means that halving the loss gap requires…"
+  options={["A fixed additive amount of compute", "Multiplying the compute", "No extra compute", "Halving the model"]}
+  answer={1}
+  explain="Each constant improvement costs a constant factor more: that's why progress needs exponentially growing budgets."
+/>
+
+<Quiz
+  id="q2"
+  question="Why are many small open models trained on far more than 20 tokens per parameter?"
+  options={["It happened by mistake", "Smaller models serve cheaper", "It reduces the data needed", "Scaling laws no longer apply"]}
+  answer={1}
+  explain="Compute-optimal for training ≠ optimal for total cost including serving."
+/>
+
+<Innovate>
+
+Run your own mini scaling study in the NN playground: train networks with 2, 4, 8 and 16 hidden neurons on spiral for a fixed number of epochs and log each run. Plot test loss against parameter count on log axes from the Experiments page export. Do you see a power law, or a plateau?
+
+</Innovate>

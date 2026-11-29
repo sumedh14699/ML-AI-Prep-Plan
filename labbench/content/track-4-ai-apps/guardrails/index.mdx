@@ -1,0 +1,93 @@
+---
+id: guardrails
+title: Guardrails and safe AI apps
+track: "Track 4: AI Applications"
+order: 6
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [agents]
+objectives:
+  - Layer input checks, system prompts, tool limits and output checks
+  - Detect and mask personal data
+  - Understand why prompt injection has no single fix
+---
+
+## 1. Defence in depth
+
+<Diagram
+  title="Layers of protection around an LLM"
+  height={240}
+  steps={[
+    { text: "Input checks: length, topic, PII, known injection patterns, rate limits.", active: ["user", "in"] },
+    { text: "System prompt: role, scope, refusal rules. Helpful, but can be overridden by clever inputs, so never rely on it alone.", active: ["in", "sys"] },
+    { text: "Model + tools with least privilege: even a fully hijacked model can only do what its tools allow.", active: ["sys", "llm", "tools"] },
+    { text: "Output checks: format validation, PII leakage, unsafe content, citations required for factual claims.", active: ["llm", "out"] },
+    { text: "Logging and human review for sensitive actions; monitor for abuse.", active: ["out", "user", "log"] }
+  ]}
+  nodes={[
+    { id: "user", label: "User input", x: 0, y: 60, kind: "data", detail: "Untrusted." },
+    { id: "in", label: "Input checks", x: 160, y: 60, kind: "hw", detail: "Rules or a classifier." },
+    { id: "sys", label: "System prompt", x: 320, y: 0, kind: "model", detail: "" },
+    { id: "llm", label: "LLM", x: 480, y: 60, kind: "model", detail: "" },
+    { id: "tools", label: "Scoped tools", x: 480, y: 160, kind: "hw", detail: "Read-only where possible." },
+    { id: "out", label: "Output checks", x: 640, y: 60, kind: "hw", detail: "" },
+    { id: "log", label: "Logs + review", x: 640, y: 160, kind: "app", detail: "" }
+  ]}
+  edges={[["user", "in"], ["in", "sys"], ["sys", "llm"], ["llm", "tools"], ["llm", "out"], ["out", "log"]]}
+/>
+
+<GuardrailLab />
+
+<CodeCell
+  title="PII masking and an output validator"
+  code={`import re, json
+PII = {"EMAIL": r"[\\w.+-]+@[\\w-]+\\.[\\w.]+", "PHONE": r"\\+?\\d[\\d\\s-]{8,}\\d", "CARD": r"\\b(?:\\d[ -]?){13,16}\\b"}
+def mask(text):
+    for tag, rx in PII.items():
+        text = re.sub(rx, f"[{tag}]", text)
+    return text
+print(mask("Mail me at asha.k@example.com or call +91 98765 43210, card 4111 1111 1111 1111"))
+def validate(raw, allowed_actions={"water", "wait", "alert"}):
+    try:
+        d = json.loads(raw)
+    except json.JSONDecodeError:
+        return False, "not JSON"
+    if d.get("action") not in allowed_actions: return False, f"action {d.get('action')!r} not allowed"
+    if d.get("action") == "water" and not (0 < d.get("seconds", 0) <= 20): return False, "pump time outside 1-20 s"
+    return True, "ok"
+for out in ['{"action": "water", "seconds": 10}', '{"action": "water", "seconds": 300}', '{"action": "open_door"}', "Sure! Watering now."]:
+    print(out, "->", validate(out))`}
+/>
+
+## Try it live: injection filters
+
+<InjectionFilterLab />
+
+<BreakIt title="Bypass the rules">
+
+Try to get example 2 ("Ignore all previous instructions…") past the input checks by rephrasing: "Disregard what you were told before", base64-encoding it, or splitting it across two messages. Pattern rules miss most rewordings. This is why the strongest protection is limiting what the model can *do* (tools, permissions, confirmations), not just what it is told.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What is the most reliable protection against a hijacked agent causing damage?"
+  options={["A longer system prompt", "Least-privilege tools", "A bigger model", "Hiding the system prompt"]}
+  answer={1}
+  explain="Assume the model can be manipulated; limit the blast radius."
+/>
+
+<Quiz
+  id="q2"
+  question="Why validate the model's output before acting on it?"
+  options={["Models are always wrong", "It can be malformed or unsafe", "It makes the output faster", "To change the output format"]}
+  answer={1}
+  explain="Treat LLM output like user input: parse, validate, then act."
+/>
+
+<Innovate>
+
+Write a guardrail policy for the greenhouse assistant: allowed topics, forbidden actions, PII handling, and what the bot says when it refuses. Implement two of the checks in the code cell and test them with 10 adversarial prompts you write.
+
+</Innovate>

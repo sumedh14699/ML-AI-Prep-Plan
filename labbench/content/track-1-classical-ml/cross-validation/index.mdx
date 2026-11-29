@@ -1,0 +1,105 @@
+---
+id: cross-validation
+title: Cross-validation and data leakage
+track: "Track 1: Classical ML"
+order: 5
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [ml-pipeline]
+objectives:
+  - Estimate performance reliably with k-fold cross-validation
+  - Recognize the main kinds of leakage (duplicates, time, preprocessing, target)
+  - Choose random, stratified, group or time-series splits
+---
+
+## 1. One split is a coin toss
+
+With a single small test set, your score depends on which rows happened to land there. k-fold cross-validation trains k times, each time holding out a different fold, and averages.
+
+<Diagram
+  title="5-fold cross-validation"
+  height={200}
+  steps={[
+    { text: "Split the data into 5 equal folds.", active: ["data"] },
+    { text: "Round 1: train on folds 2–5, validate on fold 1.", active: ["data", "r1"] },
+    { text: "Rounds 2–5: rotate which fold is held out.", active: ["r1", "r2"] },
+    { text: "Average the 5 scores, and report their spread too: a big spread means the estimate is shaky.", active: ["r2", "avg"] }
+  ]}
+  nodes={[
+    { id: "data", label: "All training data", x: 0, y: 60, kind: "data", detail: "Keep a separate final test set aside if you can." },
+    { id: "r1", label: "Round 1 … 5", x: 200, y: 0, kind: "model", detail: "Fresh model each round." },
+    { id: "r2", label: "5 validation scores", x: 200, y: 120, kind: "loss", detail: "One per fold." },
+    { id: "avg", label: "mean ± std", x: 420, y: 60, kind: "loss", detail: "E.g. 0.87 ± 0.03" }
+  ]}
+  edges={[["data", "r1"], ["r1", "r2"], ["r2", "avg"]]}
+/>
+
+## 2. See leakage inflate a score
+
+The dataset below can contain near-duplicate rows (the same patient measured twice, the same photo resized). A random split puts twins on both sides.
+
+<KFoldViz />
+
+<CodeCell
+  title="Leakage through preprocessing (feature selection before CV)"
+  code={`import numpy as np
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+
+rng = np.random.default_rng(0)
+X = rng.normal(size=(100, 5000))      # pure noise features
+y = rng.integers(0, 2, 100)           # random labels: true accuracy is 50%
+
+# WRONG: choose the 20 'best' features using all labels, then cross-validate
+X_sel = SelectKBest(f_classif, k=20).fit_transform(X, y)
+wrong = cross_val_score(LogisticRegression(max_iter=1000), X_sel, y, cv=5).mean()
+
+# RIGHT: selection happens inside each training fold
+pipe = make_pipeline(SelectKBest(f_classif, k=20), LogisticRegression(max_iter=1000))
+right = cross_val_score(pipe, X, y, cv=5).mean()
+print("leaky CV accuracy:", round(wrong, 3), " <- fake")
+print("honest CV accuracy:", round(right, 3), " <- about chance, as it should be")`}
+/>
+
+<Callout kind="note" title="Which split?">
+
+- **Stratified k-fold**: classification, keeps class balance in each fold.
+- **Group k-fold**: rows share an entity (user, patient, device). Keep each entity in one fold.
+- **Time-series split**: train on the past, validate on the future, never shuffled.
+
+</Callout>
+
+## Try it live: learning curves
+
+<LearningCurveLab />
+
+<BreakIt title="Make a useless model look great">
+
+Run the leakage code. Pure noise with random labels scores far above 50% when features are selected before cross-validation. This exact mistake has appeared in published research. In the playground, turn on duplicates without the group split and watch 1-NN "learn" perfectly.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your 5 fold scores are 0.91, 0.62, 0.88, 0.95, 0.70. What should you conclude?"
+  options={["The model is 0.81 accurate, done", "Performance is unstable", "Use the best fold", "Cross-validation is broken"]}
+  answer={1}
+  explain="Large spread signals small data, distribution differences or leakage in some folds. Report mean ± std and look at the failing folds."
+/>
+
+<Quiz
+  id="q2"
+  question="You have several photos per person and want to recognize new people. Which split?"
+  options={["Random", "Group split by person", "Alphabetical by filename", "No split"]}
+  answer={1}
+  explain="Otherwise the model sees the same person in training and validation and scores look far better than for genuinely new people."
+/>
+
+<Innovate>
+
+Invent a leakage scenario from your own domain (e.g. a sensor ID that correlates with fault labels because faulty devices were tested in one lab). Describe how you would detect it: per-group scores, feature importance on suspicious columns, or testing on data from a new site.
+
+</Innovate>

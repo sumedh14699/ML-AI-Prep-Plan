@@ -1,0 +1,11 @@
+[
+  { "id": "tab1", "type": "tab", "label": "Greenhouse" },
+  { "id": "broker1", "type": "mqtt-broker", "name": "local", "broker": "127.0.0.1", "port": "1883", "clientid": "node-red", "protocolVersion": "4", "keepalive": "60" },
+  { "id": "in1", "type": "mqtt in", "z": "tab1", "name": "telemetry", "topic": "greenhouse/+/telemetry", "qos": "1", "datatype": "json", "broker": "broker1", "x": 120, "y": 100, "wires": [["fn1"]] },
+  { "id": "fn1", "type": "function", "z": "tab1", "name": "add device + time", "func": "msg.payload.device = msg.topic.split('/')[1];\nmsg.payload.received = Date.now();\nreturn msg;", "outputs": 1, "x": 320, "y": 100, "wires": [["sw1", "dbg1"]] },
+  { "id": "sw1", "type": "switch", "z": "tab1", "name": "soil < 30 %", "property": "payload.soil", "rules": [{ "t": "lt", "v": "30", "vt": "num" }, { "t": "else" }], "checkall": "false", "outputs": 2, "x": 520, "y": 100, "wires": [["rl1"], []] },
+  { "id": "rl1", "type": "delay", "z": "tab1", "name": "max 1 per 10 min", "pauseType": "rate", "rate": "1", "nbRateUnits": "10", "rateUnits": "minute", "drop": true, "x": 720, "y": 80, "wires": [["cmd1"]] },
+  { "id": "cmd1", "type": "change", "z": "tab1", "name": "pump command", "rules": [{ "t": "set", "p": "topic", "pt": "msg", "to": "'greenhouse/' & payload.device & '/cmd'", "tot": "jsonata" }, { "t": "set", "p": "payload", "pt": "msg", "to": "{\"pump_seconds\":10}", "tot": "json" }], "x": 920, "y": 80, "wires": [["out1"]] },
+  { "id": "out1", "type": "mqtt out", "z": "tab1", "name": "send command", "qos": "1", "retain": "false", "broker": "broker1", "x": 1110, "y": 80, "wires": [] },
+  { "id": "dbg1", "type": "debug", "z": "tab1", "name": "all readings", "active": true, "complete": "payload", "x": 520, "y": 180, "wires": [] }
+]

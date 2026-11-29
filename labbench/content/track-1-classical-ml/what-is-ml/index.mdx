@@ -1,0 +1,86 @@
+---
+id: what-is-ml
+title: What machine learning is (and isn't)
+track: "Track 1: Classical ML"
+order: 1
+level: beginner
+tier: 1
+est_minutes: 25
+objectives:
+  - Tell supervised, unsupervised and reinforcement learning apart
+  - Distinguish classification from regression
+  - Decide when ML is the wrong tool
+---
+
+## 1. Rules vs learning
+
+Traditional software: a programmer writes the rules. Machine learning: you give examples, and an algorithm finds the rules.
+
+<ThreeWays
+  eli5={<p>Instead of telling a computer "spam has the word FREE in capitals", you show it 10,000 emails marked spam or not, and it works out the patterns itself.</p>}
+  practitioner={<p>ML fits a function f(x) ≈ y from data. You pick a model family (lines, trees, networks), a loss that measures error, and an optimizer that adjusts parameters to reduce the loss on training data while generalizing to new data.</p>}
+  math={<p>Choose θ to minimize expected loss E[(x,y)~D] L(f_θ(x), y), approximated by the average loss on a training sample. Generalization means low loss on fresh samples from D, not just the training set.</p>}
+/>
+
+<Diagram
+  title="The three main kinds of learning"
+  height={250}
+  nodes={[
+    { id: "ml", label: "Machine learning", x: 230, y: 0, kind: "model", detail: "Learning patterns from data instead of hand-writing rules." },
+    { id: "sup", label: "Supervised", x: 0, y: 120, kind: "data", detail: "Examples come with answers (labels). Classification predicts a category; regression predicts a number. Spam filters, price prediction, image recognition." },
+    { id: "uns", label: "Unsupervised", x: 230, y: 120, kind: "data", detail: "No labels. Find structure: clusters, anomalies, compressed representations. Customer segments, fraud spotting." },
+    { id: "rl", label: "Reinforcement", x: 460, y: 120, kind: "data", detail: "An agent acts, gets rewards, and learns a strategy. Games, robotics, recommendation policies." },
+    { id: "cls", label: "Classification", x: -60, y: 220, kind: "other", detail: "Output is a category: cat/dog, fault/ok." },
+    { id: "reg", label: "Regression", x: 100, y: 220, kind: "other", detail: "Output is a number: price, temperature, time-to-failure." }
+  ]}
+  edges={[["ml", "sup"], ["ml", "uns"], ["ml", "rl"], ["sup", "cls"], ["sup", "reg"]]}
+/>
+
+## 2. Watch a model learn a rule
+
+Below, the model has never been told the rule. Press **Train** and watch it discover the boundary from examples alone. Then try other datasets.
+
+<ClassifierLab dataset="blobs" model="logreg" models={["logreg", "knn", "tree"]} showTree={false} />
+
+<Callout kind="warn" title="When NOT to use machine learning">
+
+- You can write the rule in a few lines (tax brackets, unit conversions).
+- You have almost no data, or labels are unreliable.
+- Mistakes are catastrophic and you can't explain or bound them.
+- The world changes faster than you can collect new data.
+
+</Callout>
+
+## Try it live: rules versus learning
+
+<RuleVsLearnedLab />
+
+<BreakIt title="Give it a problem it can't learn">
+
+1. Switch the dataset to **xor** and keep **Logistic regression**. Train for a long time: accuracy stays around 50%. A straight line cannot separate this pattern.
+2. Switch to **k-nearest neighbours**: it handles XOR easily, because it makes no straight-line assumption. Every model has built-in assumptions (an "inductive bias").
+3. Set Noise to 0.5. Even the best model can't be perfect when the classes truly overlap.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Predicting tomorrow's electricity use in kWh is…"
+  options={["Classification", "Regression", "Clustering", "Reinforcement learning"]}
+  answer={1}
+  explain="The output is a number, so it's regression (specifically time-series forecasting)."
+/>
+
+<Quiz
+  id="q2"
+  question="You have thousands of customer records but no labels, and want to find natural groups. Which type of learning?"
+  options={["Supervised", "Unsupervised", "Reinforcement", "None: ML can't help"]}
+  answer={1}
+  explain="Without labels you look for structure: clustering is unsupervised learning."
+/>
+
+<Innovate>
+
+List three problems from your own life or work. For each, write: input, output, supervised/unsupervised/RL, classification or regression, and where the labels would come from. If you can't say where labels come from, that is usually the hardest part of the project.
+
+</Innovate>

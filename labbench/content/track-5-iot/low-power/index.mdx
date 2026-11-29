@@ -1,0 +1,115 @@
+---
+id: low-power
+title: "Low power design and sleep modes"
+track: "Track 5: IoT"
+order: 13
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [mcu-gpio, ohms-law]
+objectives:
+  - Estimate battery life from active and sleep currents
+  - Use duty cycling and deep sleep in firmware
+  - Find hidden power drains (LEDs, regulators, sensors)
+---
+
+## 1. Sleep is the most important feature
+
+A battery IoT device spends 99% of its life asleep. Battery life is dominated by **how often** it wakes, **how long** it stays awake (Wi-Fi is expensive), and the **sleep current** of everything on the board.
+
+<FormulaLab
+  title="Battery life calculator"
+  inputs={[
+    { id: "cap", label: "Battery capacity", min: 100, max: 10000, value: 2000, log: true, unit: "mAh" },
+    { id: "active", label: "Active current (Wi-Fi on)", min: 10, max: 300, value: 120, unit: "mA" },
+    { id: "awake", label: "Awake time per wake-up", min: 0.1, max: 30, value: 3, log: true, unit: "s" },
+    { id: "period", label: "Wake every", min: 10, max: 3600, value: 300, log: true, unit: "s" },
+    { id: "sleep", label: "Sleep current (whole board)", min: 0.005, max: 20, value: 0.15, log: true, unit: "mA" }
+  ]}
+  compute={(v) => {
+    const duty = v.awake / v.period;
+    const avg = v.active * duty + v.sleep * (1 - duty);
+    const hours = (v.cap * 0.8) / avg;
+    return {
+      outputs: [
+        { label: "Average current", value: avg, unit: "mA", digits: 3 },
+        { label: "Battery life (80% usable)", value: hours / 24, unit: "days", digits: 1, tone: hours / 24 > 180 ? "ok" : hours / 24 < 7 ? "bad" : "warn" }
+      ],
+      bars: [
+        { label: "energy while awake", value: v.active * duty, color: "var(--c-model)" },
+        { label: "energy while asleep", value: v.sleep * (1 - duty), color: "var(--c-data)" }
+      ],
+      barsUnit: " mA avg",
+      note: "Typical numbers: ESP32 deep sleep ~10 µA (chip only), but dev boards with USB chips and LEDs often draw 5–20 mA asleep. A bare module on a custom board is what achieves months."
+    };
+  }}
+/>
+
+<Diagram
+  title="Duty-cycled firmware"
+  height={200}
+  steps={[
+    { text: "Wake from deep sleep (a timer or a pin).", active: ["wake"] },
+    { text: "Power the sensor, read it, power it off (sensors drain too).", active: ["wake", "read"] },
+    { text: "Connect Wi-Fi (the expensive part), send data, disconnect.", active: ["read", "send"] },
+    { text: "Set the wake timer and go back to deep sleep. RAM is lost; keep state in RTC memory or flash.", active: ["send", "sleep"] }
+  ]}
+  nodes={[
+    { id: "wake", label: "Wake", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "read", label: "Read sensors", x: 170, y: 60, kind: "data", detail: "~50 ms" },
+    { id: "send", label: "Wi-Fi + MQTT", x: 340, y: 60, kind: "net", detail: "~1–3 s at 100+ mA" },
+    { id: "sleep", label: "Deep sleep", x: 510, y: 60, kind: "hw", detail: "µA for minutes" }
+  ]}
+  edges={[["wake", "read"], ["read", "send"], ["send", "sleep"], ["sleep", "wake", "timer"]]}
+/>
+
+<MicroSim
+  title="Duty cycle pattern (simulated: deep sleep = long pause)"
+  seconds={20}
+  parts={[{ type: "led", pin: 2, color: "#ff3b30", label: "awake" }, { type: "dht", pin: 4 }]}
+  code={`from machine import Pin
+import dht, time
+
+awake = Pin(2, Pin.OUT)
+sensor = dht.DHT22(Pin(4))
+
+for wake_up in range(4):
+    awake.on()                    # LED shows when the chip is awake
+    sensor.measure()
+    print("wake", wake_up, "temp", sensor.temperature())
+    time.sleep(0.8)               # pretend: Wi-Fi connect + send
+    awake.off()
+    time.sleep(4)                 # on real hardware: machine.deepsleep(300_000)`}
+/>
+
+## Try it live: where the battery goes
+
+<PowerTimelineLab />
+
+<BreakIt title="The power-on LED that drains your battery">
+
+In the calculator set the sleep current to 10 mA (a dev board's power LED and USB chip): battery life collapses from a year to about a week, regardless of how clever the firmware is. Measure the sleep current of your actual board with a multimeter in series before designing around datasheet numbers.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which change usually extends battery life most?"
+  options={["A faster CPU clock", "Waking less often, shorter Wi-Fi", "A bigger flash chip", "Brighter indicator LEDs"]}
+  answer={1}
+  explain="The awake share of the duty cycle dominates average current."
+/>
+
+<Quiz
+  id="q2"
+  question="After deep sleep, the ESP32's normal RAM content is…"
+  options={["Preserved exactly as it was", "Lost; save state to RTC or flash", "Compressed automatically", "Sent to the cloud"]}
+  answer={1}
+  explain="That's why deep-sleep firmware starts from scratch each wake and keeps tiny state in RTC RAM."
+/>
+
+<Innovate>
+
+Plan a soil sensor that must last 1 year on 2× AA batteries (~2500 mAh). Use the calculator to find a wake interval and awake time that work with a realistic 20 µA sleep current. Then consider: could it skip sending when the value hasn't changed?
+
+</Innovate>

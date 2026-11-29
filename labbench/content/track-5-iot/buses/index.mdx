@@ -1,0 +1,93 @@
+---
+id: buses
+title: "Talking to chips: UART, I2C and SPI"
+track: "Track 5: IoT"
+order: 12
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [mcu-gpio]
+objectives:
+  - Explain how bytes travel bit by bit over serial buses
+  - Choose between UART, I2C and SPI for a given device
+  - Debug bus problems (addresses, pull-ups, baud rates)
+---
+
+## 1. Bits on wires
+
+<Diagram
+  title="Bus topologies"
+  height={220}
+  nodes={[
+    { id: "mcu", label: "ESP32", x: 260, y: 0, kind: "hw", detail: "The controller (master)." },
+    { id: "uart", label: "UART: GPS module", x: 0, y: 120, kind: "hw", detail: "TX ↔ RX crossed, point to point." },
+    { id: "i2c1", label: "I2C: SHT31 (0x44)", x: 200, y: 120, kind: "hw", detail: "Shares SDA/SCL with other I2C devices." },
+    { id: "i2c2", label: "I2C: OLED (0x3C)", x: 360, y: 120, kind: "hw", detail: "Same two wires, different address." },
+    { id: "spi", label: "SPI: SD card (CS1)", x: 540, y: 120, kind: "hw", detail: "Shared clock/data, own chip-select line." }
+  ]}
+  edges={[["mcu", "uart", "TX/RX"], ["mcu", "i2c1", "SDA/SCL"], ["mcu", "i2c2", "SDA/SCL"], ["mcu", "spi", "SCLK/MOSI/MISO/CS"]]}
+/>
+
+<BusViz />
+
+<CompareLab
+  title="Which bus?"
+  columns={["Bus", "Wires", "Speed", "Devices", "Typical use"]}
+  rows={[
+    ["UART", "TX, RX (+GND)", "9.6k–1M bit/s", "2 (point to point)", "GPS modules, debug console, PC link, cellular modems"],
+    ["I2C", "SDA, SCL (+pull-ups)", "100k–1M bit/s", "Many (7-bit addresses)", "Sensors (temperature, IMU), small OLED displays"],
+    ["SPI", "SCLK, MOSI, MISO, CS per device", "1–80 MHz", "Several (one CS each)", "SD cards, fast displays, ADCs, radio modules"],
+    ["1-Wire", "Data (+GND)", "~16k bit/s", "Many (64-bit IDs)", "DS18B20 temperature probes"],
+    ["I2S", "Clock, word select, data", "Audio rates", "1–2", "Digital microphones, audio DACs"]
+  ]}
+/>
+
+<CodeCell
+  title="I2C in MicroPython (runs on a real board; shown here for reference)"
+  code={`# On real hardware:
+# from machine import Pin, I2C
+# i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400_000)
+# print([hex(a) for a in i2c.scan()])          # e.g. ['0x3c' (OLED), '0x44' (SHT31)]
+# i2c.writeto(0x44, b'\\x24\\x00')              # SHT31: start a measurement
+# data = i2c.readfrom(0x44, 6)                 # 2 bytes temp, CRC, 2 bytes humidity, CRC
+# Decoding those bytes (runs here):
+data = bytes([0x66, 0x5A, 0x00, 0x8C, 0x28, 0x00])
+raw_t = data[0] << 8 | data[1]; raw_h = data[3] << 8 | data[4]
+temp = -45 + 175 * raw_t / 65535
+hum = 100 * raw_h / 65535
+print(f"temperature {temp:.2f} °C, humidity {hum:.1f} %  (formula from the SHT31 datasheet)")`}
+/>
+
+## Try it live: bus transfer times
+
+<BusTimeLab />
+
+<BreakIt title="The usual bus bugs">
+
+1. **UART baud mismatch**: both sides must agree (e.g. 115200). Wrong baud = garbage characters. TX goes to RX and vice versa.
+2. **I2C NACK**: in the visualizer, change the address. No device answers → check wiring, address (datasheets often list 8-bit addresses: divide by 2), and pull-up resistors (2.2–10 kΩ on SDA and SCL).
+3. **SPI mode**: clock polarity/phase (mode 0–3) must match the device or every byte is shifted.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="How does I2C know which of 5 sensors on the same two wires should answer?"
+  options={["By the colour of the wire", "Each device has its own address", "By the voltage on the line", "It can't; only one device is allowed"]}
+  answer={1}
+  explain="Run i2c.scan() to list the addresses present on the bus."
+/>
+
+<Quiz
+  id="q2"
+  question="Which bus would you choose for a fast colour display?"
+  options={["UART at 9600 baud", "SPI (tens of MHz)", "1-Wire", "I2C at 100 kHz"]}
+  answer={1}
+  explain="A 240×240 colour frame is ~115 KB; SPI moves it in milliseconds."
+/>
+
+<Innovate>
+
+In the bus visualizer, encode the letters of your name as bytes over UART and count total bits including start/stop bits. At 9600 baud, how long does it take? Why is UART overhead 25%?
+
+</Innovate>

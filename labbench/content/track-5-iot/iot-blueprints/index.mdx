@@ -1,0 +1,174 @@
+---
+id: iot-blueprints
+title: "Major IoT application blueprints"
+track: "Track 5: IoT"
+order: 30
+level: intermediate
+tier: 1
+est_minutes: 50
+prereqs: [iot-architecture, tinyml-workflow, iot-security]
+objectives:
+  - See complete architectures for nine common IoT applications
+  - "Reuse patterns: sensing, radio, edge logic, cloud analytics, ML"
+  - Pick one and plan it in detail
+---
+
+## 1. Nine blueprints
+
+Each blueprint uses the same skeleton: **sense → process at the edge → communicate → store → analyse/learn → act**. Click the boxes for the specific choices.
+
+<Diagram
+  title="Smart home (comfort + energy)"
+  height={190}
+  nodes={[
+    { id: "s", label: "Temp, motion, door, power-meter sensors", x: 0, y: 60, kind: "hw", detail: "Zigbee/Thread battery sensors; smart plugs measure power." },
+    { id: "g", label: "Hub (Home Assistant on a Pi)", x: 260, y: 60, kind: "net", detail: "Local automations keep working without the internet." },
+    { id: "ml", label: "Occupancy + schedule learning", x: 520, y: 0, kind: "model", detail: "Predict when rooms are used; pre-heat efficiently." },
+    { id: "a", label: "Thermostat, lights, blinds", x: 520, y: 120, kind: "hw", detail: "Matter-compatible actuators." }
+  ]}
+  edges={[["s", "g"], ["g", "ml"], ["ml", "a"]]}
+/>
+
+<Diagram
+  title="Air-quality monitoring network"
+  height={190}
+  nodes={[
+    { id: "s", label: "PM2.5, CO₂, NO₂, temp/humidity", x: 0, y: 60, kind: "hw", detail: "Low-cost sensors drift: co-locate with a reference station to calibrate." },
+    { id: "r", label: "Wi-Fi or LoRaWAN", x: 260, y: 60, kind: "net", detail: "Outdoor nodes on solar + LoRa." },
+    { id: "ml", label: "Calibration model + forecasting", x: 520, y: 0, kind: "model", detail: "Regression corrects sensor bias using humidity; forecast tomorrow's air quality." },
+    { id: "d", label: "Public map + alerts", x: 520, y: 120, kind: "app", detail: "" }
+  ]}
+  edges={[["s", "r"], ["r", "ml"], ["ml", "d"]]}
+/>
+
+<Diagram
+  title="Smart agriculture / irrigation"
+  height={190}
+  nodes={[
+    { id: "s", label: "Soil moisture at 2 depths, weather station", x: 0, y: 60, kind: "hw", detail: "Solar LoRa nodes across fields." },
+    { id: "gw", label: "LoRaWAN gateway", x: 260, y: 60, kind: "net", detail: "One gateway covers several km." },
+    { id: "ml", label: "Evapotranspiration + weather forecast model", x: 520, y: 0, kind: "model", detail: "Decide whether to irrigate tomorrow; skip when rain is forecast." },
+    { id: "v", label: "Valve controllers", x: 520, y: 120, kind: "hw", detail: "Latching solenoid valves (power only to switch)." }
+  ]}
+  edges={[["s", "gw"], ["gw", "ml"], ["ml", "v"]]}
+/>
+
+<Diagram
+  title="Predictive maintenance (factory)"
+  height={190}
+  nodes={[
+    { id: "s", label: "Vibration + temperature + current sensors", x: 0, y: 60, kind: "hw", detail: "kHz vibration sampling." },
+    { id: "e", label: "Edge feature extraction / TinyML", x: 260, y: 60, kind: "model", detail: "FFT bands and anomaly score on the device; send features, not raw waveforms." },
+    { id: "c", label: "Fleet analytics + remaining-useful-life model", x: 520, y: 0, kind: "model", detail: "Compare similar machines; schedule maintenance." },
+    { id: "t", label: "Maintenance tickets", x: 520, y: 120, kind: "app", detail: "" }
+  ]}
+  edges={[["s", "e"], ["e", "c"], ["c", "t"]]}
+/>
+
+<Diagram
+  title="Wearable health monitor"
+  height={190}
+  nodes={[
+    { id: "s", label: "PPG heart rate, IMU, skin temperature", x: 0, y: 60, kind: "hw", detail: "Coin cell or small LiPo; days of battery." },
+    { id: "e", label: "On-device activity & fall detection", x: 260, y: 60, kind: "model", detail: "TinyML; privacy-preserving." },
+    { id: "p", label: "Phone app via BLE", x: 520, y: 0, kind: "net", detail: "Phone relays summaries." },
+    { id: "a", label: "Alerts to caregivers", x: 520, y: 120, kind: "app", detail: "Medical claims require regulatory approval." }
+  ]}
+  edges={[["s", "e"], ["e", "p"], ["p", "a"]]}
+/>
+
+<Diagram
+  title="Asset tracking"
+  height={190}
+  nodes={[
+    { id: "s", label: "GNSS + accelerometer tag", x: 0, y: 60, kind: "hw", detail: "Wakes on motion to save power." },
+    { id: "r", label: "LTE-M / NB-IoT or LoRaWAN", x: 260, y: 60, kind: "net", detail: "Indoors: BLE beacons or Wi-Fi positioning." },
+    { id: "c", label: "Geofencing + route analytics", x: 520, y: 60, kind: "model", detail: "Alert on leaving an area; predict arrival times." }
+  ]}
+  edges={[["s", "r"], ["r", "c"]]}
+/>
+
+<Diagram
+  title="Smart energy metering"
+  height={190}
+  nodes={[
+    { id: "s", label: "Current clamps / meter pulse reader", x: 0, y: 60, kind: "hw", detail: "Non-invasive CT clamps; never open mains wiring yourself." },
+    { id: "e", label: "ESP32 computes real power", x: 260, y: 60, kind: "model", detail: "Sample voltage and current waveforms." },
+    { id: "ml", label: "Appliance disaggregation (NILM)", x: 520, y: 60, kind: "model", detail: "Identify which appliance is on from the total signal." }
+  ]}
+  edges={[["s", "e"], ["e", "ml"]]}
+/>
+
+<Diagram
+  title="Robot / drone basics"
+  height={190}
+  nodes={[
+    { id: "s", label: "IMU, encoders, distance sensors, camera", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "c", label: "Control loop (PID) on an MCU", x: 260, y: 0, kind: "model", detail: "Hard real-time: 100–1000 Hz." },
+    { id: "p", label: "Perception + planning on a Pi/Jetson", x: 260, y: 120, kind: "model", detail: "Object detection, mapping (SLAM)." },
+    { id: "a", label: "Motors via drivers / ESCs", x: 520, y: 60, kind: "hw", detail: "" }
+  ]}
+  edges={[["s", "c"], ["s", "p"], ["p", "c"], ["c", "a"]]}
+/>
+
+<Diagram
+  title="Edge AI camera"
+  height={190}
+  nodes={[
+    { id: "s", label: "Camera (ESP32-CAM or Pi camera)", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "e", label: "On-device detector (YOLO-nano / MobileNet)", x: 260, y: 60, kind: "model", detail: "Only events leave the device." },
+    { id: "c", label: "Event clips + LLM summaries", x: 520, y: 60, kind: "model", detail: "'3 deliveries today, 1 unknown visitor at 14:02'." }
+  ]}
+  edges={[["s", "e"], ["e", "c"]]}
+/>
+
+## 2. Plan one
+
+<ChecklistLab
+  id="plan"
+  title="Blueprint planning worksheet"
+  items={[
+    "Problem and user: who acts on the data, and what decision changes?",
+    "Sensors and sampling rates; actuators and their safety limits",
+    "Radio choice with range, power and gateway",
+    "Power source and battery/solar budget",
+    "What runs on the device, gateway and cloud (and why)",
+    "Data model: topics, storage, retention",
+    "ML component: task, data needed, where it runs, how it's updated",
+    "Security: credentials, TLS, OTA signing, threat model",
+    "Cost: BOM at 1 and 100 units",
+    "A demo you can build with this platform's simulators first"
+  ]}
+/>
+
+## Try it live: place the functions for a blueprint
+
+<PlacementLab scenario="Factory vibration monitor" />
+
+<BreakIt title="Copy a blueprint without adapting it">
+
+Take the factory predictive-maintenance blueprint and apply it unchanged to a farm water pump 5 km from any Wi-Fi with no mains power. Which boxes break? (Radio, power, maybe the sampling rate the battery allows.) Blueprints are starting points; constraints decide the details.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Common pattern across all blueprints for reducing bandwidth and protecting privacy?"
+  options={["Send all the raw data", "Process at the edge, send events", "Avoid using sensors", "Connect everything by cable"]}
+  answer={1}
+  explain="Edge processing is the backbone of scalable IoT."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do low-cost air-quality sensors need a calibration model?"
+  options={["They are always accurate already", "They drift with humidity and heat", "To save power", "For encrypting the readings"]}
+  answer={1}
+  explain="Calibration is a regression problem: a nice bridge between Track 1 and Track 5."
+/>
+
+<Innovate>
+
+Fill in the worksheet for the blueprint closest to your interests, then build its core loop with this platform's simulators: MicroSim for the device, MQTTSim for messaging, a FormulaLab-style power budget, and an ML model from Track 1 or 2. That's your capstone proposal.
+
+</Innovate>

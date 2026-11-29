@@ -1,0 +1,102 @@
+---
+id: attention
+title: Attention, the core of transformers
+track: "Track 2: Deep Learning"
+order: 11
+level: intermediate
+tier: 1
+est_minutes: 45
+prereqs: [embeddings, rnns]
+objectives:
+  - Compute scaled dot-product attention with queries, keys and values
+  - Explain causal masking and multi-head attention
+  - Read attention patterns and know their limits as explanations
+---
+
+## 1. A soft, learned lookup
+
+Attention lets every token gather information from every other token in one step. Each token emits three vectors: a **query** (what I'm looking for), a **key** (what I contain) and a **value** (what I'll share). Matching queries to keys decides how much of each value to mix in.
+
+<AttentionExplorer />
+
+<Diagram
+  title="Scaled dot-product attention"
+  height={230}
+  steps={[
+    { text: "Project each token's embedding into Q, K and V with three learned matrices.", active: ["x", "q", "k", "v"] },
+    { text: "Scores = Q·Kᵀ: one number per (query token, key token) pair.", active: ["q", "k", "s"] },
+    { text: "Divide by √d so scores don't grow with dimension (that would make softmax too peaky). Apply the causal mask so tokens can't see the future.", active: ["s"] },
+    { text: "Softmax each row: attention weights that sum to 1.", active: ["s", "w"] },
+    { text: "Output = weights · V: each token becomes a weighted mix of the values it attended to.", active: ["w", "v", "o"] }
+  ]}
+  nodes={[
+    { id: "x", label: "Token embeddings", x: 0, y: 90, kind: "data", detail: "n tokens × d dims." },
+    { id: "q", label: "Q = XW_q", x: 180, y: 0, kind: "model", detail: "Queries." },
+    { id: "k", label: "K = XW_k", x: 180, y: 90, kind: "model", detail: "Keys." },
+    { id: "v", label: "V = XW_v", x: 180, y: 180, kind: "model", detail: "Values." },
+    { id: "s", label: "QKᵀ / √d (+mask)", x: 360, y: 45, kind: "loss", detail: "n × n score matrix. This is why cost grows with n²." },
+    { id: "w", label: "softmax", x: 540, y: 45, kind: "model", detail: "Row-wise." },
+    { id: "o", label: "weights · V", x: 540, y: 180, kind: "data", detail: "New representations." }
+  ]}
+  edges={[["x", "q"], ["x", "k"], ["x", "v"], ["q", "s"], ["k", "s"], ["s", "w"], ["w", "o"], ["v", "o"]]}
+/>
+
+<CodeCell
+  title="Attention from scratch in NumPy"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+tokens = ["the", "cat", "sat", "on", "it"]
+n, d = len(tokens), 8
+X = rng.normal(size=(n, d))
+Wq, Wk, Wv = (rng.normal(0, d ** -0.5, (d, d)) for _ in range(3))
+Q, K, V = X @ Wq, X @ Wk, X @ Wv
+scores = Q @ K.T / np.sqrt(d)
+mask = np.triu(np.ones((n, n)), 1).astype(bool)      # causal: no peeking ahead
+scores[mask] = -np.inf
+W = np.exp(scores - scores.max(1, keepdims=True)); W /= W.sum(1, keepdims=True)
+out = W @ V
+print("attention weights (rows = query token):")
+for t, row in zip(tokens, W):
+    print(f"{t:>4s}", " ".join(f"{x:.2f}" for x in row))
+print("output shape:", out.shape)`}
+/>
+
+## 2. Many heads
+
+**Multi-head attention** runs several attention operations in parallel with different projections (e.g. 12 heads of 64 dims instead of one of 768). Different heads specialize: one tracks the previous token, one links pronouns to nouns, one follows syntax. Their outputs are concatenated and mixed by another matrix.
+
+<Callout kind="warn" title="Attention is not explanation">
+High attention weight doesn't prove a token caused the output: values can be small, later layers remix everything, and residual connections bypass attention entirely. Treat attention maps as hints, not proofs.
+</Callout>
+
+## Try it live: scaled dot-product attention
+
+<ScaledDotLab />
+
+<BreakIt title="Remove the √d scaling">
+
+In the code, set `d = 512` and delete `/ np.sqrt(d)`. Print the weights: rows become nearly one-hot (all attention on one token), and gradients through softmax become tiny. In the playground, push temperature to 0.1 for the same effect.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="In causal (decoder) attention, token 5 can attend to…"
+  options={["All tokens", "Tokens 1–5", "Only token 5", "Tokens after 5"]}
+  answer={1}
+  explain="The mask hides future tokens so the model can be trained to predict the next one without cheating."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does attention cost grow quadratically with sequence length?"
+  options={["Embeddings get bigger", "All pairs of tokens", "Softmax is slow", "More heads are added"]}
+  answer={1}
+  explain="Doubling context length quadruples the score matrix. Hence research on efficient attention (FlashAttention, sliding windows, linear attention)."
+/>
+
+<Innovate>
+
+Modify the NumPy code into **2 heads** of size 4: split Q, K, V along the last dimension, compute attention per head, then concatenate. Print both heads' weight matrices. Are they different? Real models learn to make them different on purpose.
+
+</Innovate>

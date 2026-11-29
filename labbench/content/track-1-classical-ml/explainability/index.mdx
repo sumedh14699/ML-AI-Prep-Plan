@@ -1,0 +1,87 @@
+---
+id: explainability
+title: Explaining model predictions
+track: "Track 1: Classical ML"
+order: 19
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [gradient-boosting, feature-engineering]
+objectives:
+  - Compute permutation importance and read it correctly
+  - Explain single predictions with SHAP-style attributions
+  - Recognize where explanations mislead (correlated features, causality)
+---
+
+## 1. Global vs local explanations
+
+<Diagram
+  title="Questions people ask about a model"
+  height={210}
+  nodes={[
+    { id: "g", label: "Global: what matters overall?", x: 0, y: 0, kind: "model", detail: "Permutation importance, partial dependence plots, model coefficients." },
+    { id: "l", label: "Local: why this prediction?", x: 330, y: 0, kind: "model", detail: "SHAP values, LIME, counterfactuals ('if income were 5k higher, approved')." },
+    { id: "pi", label: "Permutation importance", x: 0, y: 120, kind: "loss", detail: "Shuffle one column, measure the drop in score. Model-agnostic." },
+    { id: "pdp", label: "Partial dependence", x: 160, y: 120, kind: "loss", detail: "Average prediction as one feature varies." },
+    { id: "shap", label: "SHAP", x: 330, y: 120, kind: "loss", detail: "Splits a prediction into additive contributions per feature, based on game theory (Shapley values)." },
+    { id: "cf", label: "Counterfactual", x: 500, y: 120, kind: "loss", detail: "Smallest change to inputs that flips the decision." }
+  ]}
+  edges={[["g", "pi"], ["g", "pdp"], ["l", "shap"], ["l", "cf"]]}
+/>
+
+<ImportanceLab />
+
+<CodeCell
+  title="Permutation importance and partial dependence in sklearn"
+  code={`import numpy as np
+from sklearn.datasets import make_friedman1
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.inspection import permutation_importance, partial_dependence
+X, y = make_friedman1(2000, n_features=7, noise=0.5, random_state=0)   # only features 0-4 matter
+m = HistGradientBoostingRegressor(random_state=0).fit(X[:1500], y[:1500])
+r = permutation_importance(m, X[1500:], y[1500:], n_repeats=5, random_state=0)
+for i in r.importances_mean.argsort()[::-1]:
+    print(f"x{i}: {r.importances_mean[i]:.3f} ± {r.importances_std[i]:.3f}")
+pd_res = partial_dependence(m, X, [3], grid_resolution=5)
+print("partial dependence on x3 (should rise linearly):", pd_res["average"][0].round(2))`}
+/>
+
+<Callout kind="deeper" title="How SHAP works, in one paragraph">
+
+Imagine features as players cooperating to produce a prediction. A feature's Shapley value is its average marginal contribution over all orders in which features could join. The values add up exactly to (prediction − average prediction). TreeSHAP computes them efficiently for tree ensembles; for other models it's approximated by sampling. Install `shap` on the local server to use it.
+
+</Callout>
+
+## Try it live: a Shapley waterfall
+
+<ShapWaterfallLab />
+
+<BreakIt title="Three ways explanations lie">
+
+1. **Correlated features**: in the playground, include the duplicate column; importance splits between the twins, so each looks less important than the real effect.
+2. **Not causal**: a high importance means the *model* uses the feature, not that changing it in the world changes the outcome.
+3. **Explaining a bad model**: importances of an overfit model describe noise. Check accuracy first.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Shuffling a feature's column barely changes accuracy. This means…"
+  options={["The feature is irrelevant in the real world", "The model doesn't rely on it (it may rely on a correlated copy instead)", "The feature is the most important one", "The model is broken"]}
+  answer={1}
+  explain="Permutation importance describes the trained model. A correlated feature can substitute for the shuffled one."
+/>
+
+<Quiz
+  id="q2"
+  question="SHAP values for one prediction always add up to…"
+  options={["1, like a probability", "Prediction minus average", "Zero, since effects cancel", "The number of input features"]}
+  answer={1}
+  explain="That additivity is what makes SHAP explanations easy to show as a waterfall chart."
+/>
+
+<Innovate>
+
+Implement a naive counterfactual search: for one rejected example, nudge each feature up or down in small steps until the prediction flips, and report the smallest change. Is the suggested change actionable (income) or not (age)? Good explanations focus on things people can change.
+
+</Innovate>

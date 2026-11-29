@@ -1,0 +1,83 @@
+---
+id: augmentation
+title: "Data-centric AI and augmentation"
+track: "Track 3: Training Craft & Innovation"
+order: 1
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [regularization-dl, cnns]
+objectives:
+  - Improve models by improving data (labels, coverage, balance)
+  - Choose label-preserving augmentations for images, audio, text and sensors
+  - Find label errors with a model's own disagreements
+---
+
+## 1. Better data beats a better model
+
+Most production gains come from the data: fixing wrong labels, covering missing situations (night images, cold sensors), balancing rare classes. **Augmentation** creates realistic variations so the model learns what should *not* change the answer.
+
+<AugmentationLab />
+
+<Diagram
+  title="Augmentation by data type"
+  height={220}
+  nodes={[
+    { id: "img", label: "Images", x: 0, y: 0, kind: "data", detail: "Crops, flips (if allowed), rotation, colour jitter, blur, cutout, mixup/cutmix." },
+    { id: "aud", label: "Audio", x: 220, y: 0, kind: "data", detail: "Background noise, time shift, pitch/speed change, SpecAugment (mask time/frequency bands)." },
+    { id: "txt", label: "Text", x: 440, y: 0, kind: "data", detail: "Paraphrasing (with an LLM), back-translation, synonym swaps, typos." },
+    { id: "sen", label: "Sensor signals", x: 110, y: 120, kind: "data", detail: "Jitter, scaling, small time warps, rotating IMU axes, simulated sensor drift." },
+    { id: "syn", label: "Synthetic data", x: 330, y: 120, kind: "data", detail: "Simulators, rendered scenes, LLM-generated examples (check quality!)." }
+  ]}
+  edges={[["img","aud","same idea"],["aud","txt"],["img","sen"],["txt","syn","when real data runs out"],["sen","syn"]]}
+/>
+
+<CodeCell
+  title="Find suspicious labels with cross-validated predictions"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_predict
+X, y = load_digits(return_X_y=True)
+rng = np.random.default_rng(0)
+noisy = y.copy(); flip = rng.choice(len(y), 40, replace=False); noisy[flip] = rng.integers(0, 10, 40)
+proba = cross_val_predict(LogisticRegression(max_iter=3000), X / 16, noisy, cv=5, method="predict_proba")
+conf_in_given = proba[np.arange(len(y)), noisy]          # how much the model believes the given label
+suspects = np.argsort(conf_in_given)[:40]                # least believable labels
+found = np.isin(suspects, flip[noisy[flip] != y[flip]]).sum()
+print(f"label errors planted (that changed the label): {(noisy[flip] != y[flip]).sum()}")
+print(f"of the 40 most suspicious labels, {found} are real planted errors")
+print("this is the idea behind 'confident learning' / cleanlab")`}
+/>
+
+## Try it live: safe versus unsafe augmentation
+
+<AugmentSafetyLab />
+
+<BreakIt title="Augment the label away">
+
+In the playground, enable random horizontal flips or rotate up to 180°. Your "arrow pointing right" images now include left-pointing arrows, still labelled "right". The model will learn that direction doesn't matter: exactly the wrong lesson. The same happens flipping digits (6↔9), letters, or medical images with left/right meaning.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your defect detector fails on night-shift photos. Best first step?"
+  options={["A bigger model", "Cover night conditions in the data", "Lower the learning rate", "Remove night photos from the test set"]}
+  answer={1}
+  explain="The model can't generalize to conditions it never saw. Data coverage is the fix."
+/>
+
+<Quiz
+  id="q2"
+  question="A good augmentation must…"
+  options={["Make images unrecognizable", "Keep the label true", "Always include flips", "Change the label"]}
+  answer={1}
+  explain="Augmentations encode invariances you know are true for the task."
+/>
+
+<Innovate>
+
+Design an augmentation set for a soil-moisture sensor model: which transformations are realistic (temperature drift, sensor offset, noise) and which would break the label? Implement two in NumPy on a synthetic signal and compare model accuracy with and without them.
+
+</Innovate>

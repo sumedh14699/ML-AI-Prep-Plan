@@ -1,0 +1,101 @@
+---
+id: serve-api
+title: Serve a model behind an API
+track: "Track 4: AI Applications"
+order: 9
+level: intermediate
+tier: 2
+est_minutes: 40
+prereqs: [ml-pipeline, local-chatbot]
+objectives:
+  - Save a trained model and load it in a FastAPI service
+  - Validate requests, version models and return useful errors
+  - Call your API from the browser, curl and Python
+---
+
+## 1. From notebook to service
+
+<Diagram
+  title="A model service"
+  height={240}
+  steps={[
+    { text: "Train and save the whole pipeline (preprocessing + model) as one artifact, with its version and metrics.", active: ["train", "art"] },
+    { text: "The service loads the artifact ONCE at startup, not per request.", active: ["art", "svc"] },
+    { text: "Each request is validated against a schema (types, ranges). Bad input → clear 422 error.", active: ["client", "val"] },
+    { text: "Predict, then return the result with the model version. Log inputs and outputs for monitoring.", active: ["val", "svc", "client", "log"] }
+  ]}
+  nodes={[
+    { id: "train", label: "Training script", x: 0, y: 0, kind: "model", detail: "" },
+    { id: "art", label: "model-v3.joblib", x: 200, y: 0, kind: "data", detail: "Pipeline + metadata." },
+    { id: "svc", label: "FastAPI service", x: 400, y: 60, kind: "app", detail: "uvicorn on port 8765." },
+    { id: "val", label: "Pydantic validation", x: 200, y: 120, kind: "hw", detail: "" },
+    { id: "client", label: "Clients", x: 0, y: 120, kind: "net", detail: "Browser, curl, ESP32 over HTTP." },
+    { id: "log", label: "Logs / metrics", x: 600, y: 60, kind: "loss", detail: "Latency, errors, input drift." }
+  ]}
+  edges={[["train", "art"], ["art", "svc"], ["client", "val"], ["val", "svc"], ["svc", "client", "JSON"], ["svc", "log"]]}
+/>
+
+The LabBench local server already includes a demo `/predict` endpoint (an iris classifier). Try it:
+
+<ApiLab />
+
+<CodeCell
+  title="The service code (this is apps/server/serve_example.py in the repo)"
+  runtime="server"
+  code={`# Run as a real service with:  uvicorn serve_example:app --port 8800
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field, conlist
+from sklearn.datasets import load_iris
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+import joblib
+X, y = load_iris(return_X_y=True); names = load_iris().target_names.tolist()
+joblib.dump({"model": make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)).fit(X, y), "version": "iris-v1", "classes": names}, "iris.joblib")
+bundle = joblib.load("iris.joblib")                     # load once at startup
+app = FastAPI(title="Iris API")
+class Req(BaseModel):
+    features: conlist(float, min_length=4, max_length=4) = Field(..., description="sepal len, sepal wid, petal len, petal wid (cm)")
+@app.post("/predict")
+def predict(r: Req):
+    if any(v < 0 or v > 20 for v in r.features):
+        raise HTTPException(422, "feature values must be between 0 and 20 cm")
+    p = bundle["model"].predict_proba([r.features])[0]
+    return {"class": bundle["classes"][int(p.argmax())], "probabilities": dict(zip(bundle["classes"], p.round(3).tolist())), "model_version": bundle["version"]}
+from fastapi.testclient import TestClient            # test it without starting a server
+c = TestClient(app)
+print(c.post("/predict", json={"features": [5.9, 3.0, 5.1, 1.8]}).json())
+print(c.post("/predict", json={"features": [1, 2]}).status_code, "<- validation error")`}
+/>
+
+## Try it live: batching and latency
+
+<BatchingLab />
+
+<BreakIt title="Train/serve skew">
+
+Train with features scaled by StandardScaler, then (by mistake) serve the raw model without the scaler: every prediction is silently wrong but the API returns 200 OK. Saving the **whole pipeline** as one artifact, and testing the deployed endpoint against known examples, prevents this very common bug.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Where should the model be loaded in a web service?"
+  options={["Inside every request handler", "Once at startup, then reused", "From the client's browser", "It makes no difference"]}
+  answer={1}
+  explain="Loading per request adds seconds of latency and memory churn."
+/>
+
+<Quiz
+  id="q2"
+  question="Why return the model version with every prediction?"
+  options={["Purely for decoration", "To trace outputs to a model", "HTTP requires it", "To make responses faster"]}
+  answer={1}
+  explain="When you update models, versions let you compare and roll back."
+/>
+
+<Innovate>
+
+Turn one of your earlier models (e.g. the anomaly detector) into an endpoint `/anomaly` that accepts a list of sensor readings and returns a score. Then call it from the ESP32 simulator idea in Track 5 (HTTP POST from a microcontroller). You'll have built the first half of an IoT + AI system.
+
+</Innovate>

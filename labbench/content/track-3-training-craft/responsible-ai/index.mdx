@@ -1,0 +1,104 @@
+---
+id: responsible-ai
+title: "Responsible AI: fairness, privacy, safety"
+track: "Track 3: Training Craft & Innovation"
+order: 12
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [metrics]
+objectives:
+  - Measure performance gaps between groups and understand fairness trade-offs
+  - Protect privacy in data collection, training and deployment
+  - Document models and plan for misuse and failure
+---
+
+## 1. One model, different outcomes for different people
+
+<FairnessLab />
+
+<Diagram
+  title="Where harm enters an ML system"
+  height={230}
+  nodes={[
+    { id: "d", label: "Data", x: 0, y: 0, kind: "data", detail: "Under-representation, historical bias in labels, measurement differences between groups." },
+    { id: "m", label: "Modelling", x: 200, y: 0, kind: "model", detail: "Optimizing average accuracy can sacrifice small groups; proxies for protected attributes (postcode, name)." },
+    { id: "e", label: "Evaluation", x: 400, y: 0, kind: "loss", detail: "Only aggregate metrics hide subgroup failures. Slice metrics by group." },
+    { id: "dep", label: "Deployment", x: 600, y: 0, kind: "app", detail: "Used on a different population, automation bias, feedback loops." },
+    { id: "p", label: "Privacy", x: 200, y: 120, kind: "hw", detail: "Models can memorize and leak training data (see diffusion memorization)." },
+    { id: "s", label: "Security / misuse", x: 400, y: 120, kind: "hw", detail: "Prompt injection, adversarial inputs, data poisoning, dual use." }
+  ]}
+  edges={[["d", "m"], ["m", "e"], ["e", "dep"]]}
+/>
+
+<CodeCell
+  title="Slice your metrics: overall accuracy hides a failing group"
+  code={`import numpy as np
+from sklearn.linear_model import LogisticRegression
+rng = np.random.default_rng(0)
+n_a, n_b = 1800, 200                                  # group B is under-represented
+xa = rng.normal(0, 1, (n_a, 2)); ya = (xa[:, 0] + xa[:, 1] > 0).astype(int)
+xb = rng.normal(0, 1, (n_b, 2)); yb = (xb[:, 0] - xb[:, 1] > 0).astype(int)   # a different pattern
+X = np.vstack([xa, xb]); y = np.r_[ya, yb]; g = np.r_[np.zeros(n_a), np.ones(n_b)]
+m = LogisticRegression().fit(X, y); pred = m.predict(X)
+print("overall accuracy:", round((pred == y).mean(), 3))
+for k, name in [(0, "group A"), (1, "group B")]:
+    print(f"{name}: accuracy {(pred[g == k] == y[g == k]).mean():.3f}  (n={int((g == k).sum())})")`}
+/>
+
+<ChecklistLab
+  id="rai"
+  title="Responsible deployment checklist"
+  items={[
+    "Who could be harmed by errors? List groups and failure costs",
+    "Metrics sliced by relevant groups (and intersections), not just overall",
+    "Collect only the data you need; anonymize or aggregate where possible",
+    "Keep data local when you can (everything in LabBench runs on your machine)",
+    "Model card: intended use, out-of-scope use, data, metrics, limitations",
+    "Human review for high-stakes decisions; a way to appeal",
+    "Monitor for drift and subgroup performance after deployment",
+    "Red-team: try to make it fail or misbehave before users do",
+    "A plan to switch it off"
+  ]}
+/>
+
+<Callout kind="note" title="Privacy-preserving techniques">
+
+- **Data minimization and anonymization** (but beware re-identification through combinations of fields).
+- **Federated learning**: train across devices without centralizing raw data (useful for IoT).
+- **Differential privacy**: add calibrated noise so no single person's data changes the model much.
+- **On-device inference**: data never leaves the device.
+
+</Callout>
+
+## Try it live: thresholds and groups
+
+<FairnessThresholdLab />
+
+<BreakIt title="Fix one metric, break another">
+
+In the fairness lab, set different base rates and try to equalize selection rates with separate thresholds. Look at what happens to precision and false positive rates. You cannot satisfy every fairness definition at once when base rates differ, so the choice of definition must involve the people affected.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A model is 95% accurate overall. Why might that be misleading?"
+  options={["95% is too low to be useful", "A subgroup may do much worse", "Accuracy is always a fine summary", "It proves the model is fair"]}
+  answer={1}
+  explain="Always slice metrics by groups that matter."
+/>
+
+<Quiz
+  id="q2"
+  question="Removing the 'gender' column guarantees a model isn't biased by gender?"
+  options={["Yes", "No: proxies can remain", "Only for neural networks", "Only with more data"]}
+  answer={1}
+  explain="'Fairness through unawareness' fails when proxies exist. Measure outcomes by group instead."
+/>
+
+<Innovate>
+
+Write a one-page model card for one model you've built in this platform (e.g. the anomaly detector or the RAG assistant): intended use, users, data, metrics by slice, known failure modes, and what it must never be used for.
+
+</Innovate>

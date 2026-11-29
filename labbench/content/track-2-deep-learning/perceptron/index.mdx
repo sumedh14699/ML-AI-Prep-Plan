@@ -1,0 +1,92 @@
+---
+id: perceptron
+title: "The perceptron: one artificial neuron"
+track: "Track 2: Deep Learning"
+order: 1
+level: beginner
+tier: 1
+est_minutes: 25
+prereqs: [linear-algebra, logistic-regression]
+objectives:
+  - Compute a neuron's output from weights, bias and inputs
+  - Train it with the perceptron learning rule
+  - See why a single neuron cannot learn XOR, and why depth fixes it
+---
+
+## 1. A neuron is a weighted vote
+
+Inspired (loosely) by biological neurons: inputs arrive, each multiplied by a weight; if the total plus a bias passes a threshold, the neuron fires.
+
+<Diagram
+  title="Inside one neuron"
+  height={200}
+  steps={[
+    { text: "Inputs x₁, x₂ arrive (e.g. two switch states).", active: ["x1", "x2"] },
+    { text: "Each is multiplied by its weight: how much that input matters, and in which direction.", active: ["x1", "x2", "sum"] },
+    { text: "Sum them and add the bias b (how easily the neuron fires).", active: ["sum"] },
+    { text: "Apply a step (perceptron) or smooth (sigmoid/ReLU) activation to get the output.", active: ["sum", "out"] }
+  ]}
+  nodes={[
+    { id: "x1", label: "x₁", x: 0, y: 0, kind: "data", detail: "Input 1" },
+    { id: "x2", label: "x₂", x: 0, y: 120, kind: "data", detail: "Input 2" },
+    { id: "sum", label: "Σ wᵢxᵢ + b", x: 220, y: 60, kind: "model", detail: "Weighted sum." },
+    { id: "out", label: "step → 0 or 1", x: 440, y: 60, kind: "model", detail: "Output fires if the sum is positive." }
+  ]}
+  edges={[["x1", "sum", "w₁"], ["x2", "sum", "w₂"], ["sum", "out"]]}
+/>
+
+<PerceptronLab />
+
+<CodeCell
+  title="Perceptron learning rule in NumPy"
+  code={`import numpy as np
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
+for name, y in [("AND", [0, 0, 0, 1]), ("OR", [0, 1, 1, 1]), ("XOR", [0, 1, 1, 0])]:
+    w, b = np.zeros(2), 0.0
+    for epoch in range(20):
+        errors = 0
+        for xi, yi in zip(X, y):
+            pred = int(w @ xi + b > 0)
+            w += 0.1 * (yi - pred) * xi
+            b += 0.1 * (yi - pred)
+            errors += int(pred != yi)
+        if errors == 0:
+            break
+    print(f"{name}: stopped after {epoch + 1} epochs, errors in last epoch = {errors}, w = {w}, b = {b:.1f}")`}
+/>
+
+## 2. Two neurons + one more = XOR
+
+XOR = (x₁ OR x₂) AND NOT (x₁ AND x₂). One hidden layer of two neurons computes OR and NAND, and an output neuron ANDs them. This is the simplest proof that **depth** adds power. Minsky and Papert's 1969 critique of single-layer perceptrons stalled neural network research for a decade until multi-layer training (backpropagation) became practical.
+
+## Try it live: logic gates
+
+<GateLearnLab />
+
+<BreakIt title="Ask for the impossible">
+
+Choose **XOR** in the playground and press "Learn a full pass" many times. The error count never reaches 0 and the weights cycle forever: no single line separates the corners. Then move to the next lesson and solve it with a hidden layer.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="With w₁ = 1, w₂ = 1, b = −1.5 and a step activation, the neuron computes…"
+  options={["OR", "AND", "XOR", "NOT"]}
+  answer={1}
+  explain="Only when both inputs are 1 is the sum (2 − 1.5) positive."
+/>
+
+<Quiz
+  id="q2"
+  question="Why can't a single perceptron learn XOR?"
+  options={["Not enough training epochs", "XOR isn't linearly separable", "The learning rate is wrong", "XOR needs negative inputs"]}
+  answer={1}
+  explain="The perceptron convergence theorem only guarantees success for linearly separable data."
+/>
+
+<Innovate>
+
+Hand-design a two-layer network (weights you choose yourself) that computes XOR, and verify it in the code cell by writing the forward pass manually. Then try 3-input parity (1 if an odd number of inputs are 1): how many hidden neurons do you need?
+
+</Innovate>

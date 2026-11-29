@@ -1,0 +1,106 @@
+---
+id: logistic-regression
+title: Logistic regression and decision boundaries
+track: "Track 1: Classical ML"
+order: 4
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [linear-regression]
+objectives:
+  - Turn a linear score into a probability with the sigmoid
+  - Explain cross-entropy loss and why we don't use squared error here
+  - Make a linear model draw curved boundaries with feature engineering
+---
+
+## 1. From a line to a probability
+
+Logistic regression computes a score z = w·x + b, then squashes it into a probability with the sigmoid σ(z) = 1 / (1 + e^(−z)).
+
+<FunctionPlotLab
+  title="The sigmoid: any score → a probability"
+  fns={[{ name: "σ(w·z + b)", f: (z, p) => 1 / (1 + Math.exp(-(p.w * z + p.b))) }]}
+  params={[
+    { id: "w", label: "weight w (steepness)", min: -5, max: 5, step: 0.1, value: 1 },
+    { id: "b", label: "bias b (shift)", min: -5, max: 5, step: 0.1, value: 0 }
+  ]}
+  domain={[-8, 8]}
+  yDomain={[0, 1]}
+  xLabel="score z"
+  yLabel="probability"
+/>
+
+<Diagram
+  title="Logistic regression as one neuron"
+  height={190}
+  nodes={[
+    { id: "x", label: "features x₁…xₙ", x: 0, y: 60, kind: "data", detail: "The inputs, ideally scaled." },
+    { id: "z", label: "z = w·x + b", x: 200, y: 60, kind: "model", detail: "A linear score. The boundary is where z = 0." },
+    { id: "s", label: "p = σ(z)", x: 380, y: 60, kind: "model", detail: "Probability of class 1." },
+    { id: "l", label: "cross-entropy", x: 560, y: 60, kind: "loss", detail: "Loss = −[y·log p + (1−y)·log(1−p)]. Confident wrong answers are punished hard." }
+  ]}
+  edges={[["x", "z"], ["z", "s"], ["s", "l"]]}
+/>
+
+## 2. Train it, then bend it
+
+Start on **circles** with plain logistic regression: a straight line can't work. Now tick the **x², y²** feature and train again: the boundary becomes a circle. The model is still linear, but in a richer feature space.
+
+<ClassifierLab dataset="circles" model="logreg" models={["logreg"]} />
+
+<CodeCell
+  title="scikit-learn version with polynomial features"
+  code={`import numpy as np
+from sklearn.datasets import make_circles
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.pipeline import make_pipeline
+from sklearn.model_selection import train_test_split
+
+X, y = make_circles(n_samples=400, noise=0.08, factor=0.45, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, random_state=0)
+plain = LogisticRegression().fit(X_tr, y_tr)
+poly = make_pipeline(PolynomialFeatures(2), LogisticRegression()).fit(X_tr, y_tr)
+print("plain linear:", round(plain.score(X_te, y_te), 3))
+print("with x², xy, y²:", round(poly.score(X_te, y_te), 3))
+print("probabilities for 3 test points:", poly.predict_proba(X_te[:3])[:, 1].round(3))`}
+/>
+
+<Callout kind="deeper" title="Why cross-entropy and not squared error?">
+
+With a sigmoid output, squared error creates a loss surface with flat regions where gradients nearly vanish, so learning stalls when the model is confidently wrong. Cross-entropy's gradient with respect to z is simply (p − y): large when wrong, small when right. It is also the negative log-likelihood of the labels, so minimizing it is maximum-likelihood estimation.
+
+</Callout>
+
+## Try it live: fit a sigmoid
+
+<LogOddsLab />
+
+<BreakIt title="Overconfident and unstable">
+
+1. On **blobs** with zero noise, train for a long time with L2 = 0. The weights keep growing because the data is perfectly separable, making probabilities extreme (0.0000 or 1.0000). Add a small L2 penalty and the weights stay sane.
+2. Set the learning rate to the maximum: training jumps around instead of settling.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The model outputs p = 0.02 for an example whose true label is 1. Cross-entropy loss is…"
+  options={["Small, about 0.02", "Large (about 3.9)", "Zero, since the model is nearly right", "Negative, since p is below 0.5"]}
+  answer={1}
+  explain="−log(0.02) ≈ 3.9. Confident wrong answers cost a lot, which pushes the model to fix them."
+/>
+
+<Quiz
+  id="q2"
+  question="How can a linear classifier draw a circular boundary?"
+  options={["It can't", "Add squared features", "By using a bigger learning rate", "By removing the bias"]}
+  answer={1}
+  explain="x² + y² = r² is linear in the features x² and y². Feature engineering moves the non-linearity into the inputs."
+/>
+
+<Innovate>
+
+Try the **spiral** dataset. Which combination of extra features gets logistic regression above 80%? If none does, explain why (hint: how many "turns" can polynomials of low degree make?). This is the motivation for learned features in neural networks.
+
+</Innovate>

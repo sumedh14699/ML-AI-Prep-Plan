@@ -1,0 +1,116 @@
+---
+id: rnns
+title: Recurrent networks, LSTM and GRU
+track: "Track 2: Deep Learning"
+order: 9
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [backpropagation]
+objectives:
+  - Unroll a recurrent network through time
+  - Explain vanishing and exploding gradients through time
+  - Describe how LSTM gates preserve memory, and when RNNs still make sense
+---
+
+## 1. A loop with memory
+
+An RNN reads a sequence one step at a time, updating a hidden state h that summarizes everything seen so far. The same weights are reused at every step.
+
+<Diagram
+  title="An RNN unrolled through time"
+  height={210}
+  steps={[
+    { text: "Step 1: read x₁, combine with the initial state h₀ (zeros), produce h₁.", active: ["x1", "h1"] },
+    { text: "Step 2: read x₂ and combine with h₁. The same weights W and U as step 1.", active: ["h1", "x2", "h2"] },
+    { text: "Step 3: and so on. h₃ depends on all inputs so far.", active: ["h2", "x3", "h3"] },
+    { text: "Training uses 'backpropagation through time': gradients flow backwards along the chain of h's, multiplied at every step.", active: ["h3", "h2", "h1"] }
+  ]}
+  nodes={[
+    { id: "x1", label: "x₁", x: 0, y: 130, kind: "data", detail: "First input (e.g. a word or a sensor reading)." },
+    { id: "x2", label: "x₂", x: 200, y: 130, kind: "data", detail: "" },
+    { id: "x3", label: "x₃", x: 400, y: 130, kind: "data", detail: "" },
+    { id: "h1", label: "h₁", x: 0, y: 20, kind: "model", detail: "h₁ = tanh(W·h₀ + U·x₁ + b)" },
+    { id: "h2", label: "h₂", x: 200, y: 20, kind: "model", detail: "h₂ = tanh(W·h₁ + U·x₂ + b)" },
+    { id: "h3", label: "h₃ → output", x: 400, y: 20, kind: "model", detail: "Final state used for prediction (or output at every step)." }
+  ]}
+  edges={[["x1", "h1"], ["x2", "h2"], ["x3", "h3"], ["h1", "h2", "W"], ["h2", "h3", "W"]]}
+/>
+
+<RNNViz />
+
+<CodeCell
+  title="Train a tiny RNN to count ones in a sequence (NumPy, with BPTT)"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+H = 8
+Wx, Wh, Wy = rng.normal(0, .5, (H, 1)), rng.normal(0, .3, (H, H)), rng.normal(0, .3, (1, H))
+def run(seq):
+    hs = [np.zeros((H, 1))]
+    for x in seq:
+        hs.append(np.tanh(Wx * x + Wh @ hs[-1]))
+    return hs, (Wy @ hs[-1]).item()
+for step in range(4001):
+    seq = rng.integers(0, 2, 8); target = seq.sum()
+    hs, out = run(seq)
+    dy = out - target
+    gWy = dy * hs[-1].T; dh = Wy.T * dy; gWx = np.zeros_like(Wx); gWh = np.zeros_like(Wh)
+    for t in range(len(seq), 0, -1):              # backpropagation through time
+        dz = dh * (1 - hs[t] ** 2)
+        gWx += dz * seq[t - 1]; gWh += dz @ hs[t - 1].T; dh = Wh.T @ dz
+    for W, g in ((Wx, gWx), (Wh, gWh), (Wy, gWy)):
+        W -= 0.01 * np.clip(g, -5, 5)              # gradient clipping
+    if step % 1000 == 0:
+        print(f"step {step}: sequence {seq} -> predicted {out:.2f}, true {target}")`}
+/>
+
+## 2. LSTM and GRU in one picture
+
+<Diagram
+  title="LSTM cell"
+  height={200}
+  nodes={[
+    { id: "c", label: "Cell state c (conveyor belt)", x: 200, y: 0, kind: "data", detail: "Carries information across many steps with only element-wise changes, so gradients don't vanish." },
+    { id: "f", label: "Forget gate f", x: 0, y: 110, kind: "model", detail: "σ(...): what to erase from c." },
+    { id: "i", label: "Input gate i", x: 180, y: 110, kind: "model", detail: "σ(...): what new information to write." },
+    { id: "o", label: "Output gate o", x: 360, y: 110, kind: "model", detail: "σ(...): what part of c to expose as h." },
+    { id: "g", label: "GRU", x: 540, y: 110, kind: "other", detail: "Simplified variant with 2 gates (update, reset) and no separate cell state. Similar accuracy, fewer parameters." }
+  ]}
+  edges={[["f", "c"], ["i", "c"], ["c", "o"]]}
+/>
+
+<Callout kind="note" title="RNNs today">
+Transformers replaced RNNs for most language tasks because they process all positions in parallel and attend directly to any earlier token. RNNs (and newer state-space models such as Mamba) remain attractive for streaming, low-memory and on-device use: constant memory per step, no growing context.
+</Callout>
+
+## Try it live: vanishing gradients
+
+<GradFlowLab />
+
+<BreakIt title="Explode the gradient">
+
+In the code, remove `np.clip(...)` and raise the learning rate to 0.1. Within a few hundred steps the numbers blow up to NaN. In the playground's vanishing-gradient tab, slide w above 1.5: gradients grow exponentially with distance. Gradient clipping caps the step size and is standard for recurrent models.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why do plain RNNs struggle with long sequences?"
+  options={["They can't read numbers", "Gradients vanish over many steps", "They have too many parameters", "They process all steps in parallel"]}
+  answer={1}
+  explain="Information from 100 steps ago contributes a product of 100 factors to the gradient. LSTMs add an additive memory path."
+/>
+
+<Quiz
+  id="q2"
+  question="In an LSTM, a forget gate value near 1 means…"
+  options={["Forget the whole cell state", "Keep the old cell state", "Output nothing at this step", "Reset the entire network"]}
+  answer={1}
+  explain="c_t = f·c_(t−1) + i·new. With f ≈ 1 the memory persists."
+/>
+
+<Innovate>
+
+Change the task in the code to "output 1 if the sequence contains the pattern 1, 0, 1". Does an 8-unit RNN learn it? Then make sequences 30 long with the pattern near the start. When does it fail? That's the vanishing gradient in practice, and the motivation for attention.
+
+</Innovate>

@@ -1,0 +1,2 @@
+{"messages": [{"role": "user", "content": "My LED is blinking red two times, help"}, {"role": "assistant", "content": "Two red blinks mean the soil sensor was not found. Check the sensor cable on ADC pin 34 and restart the controller."}]}
+{"messages": [{"role": "user", "content": "Can I leave the pump on for a minute?"}, {"role": "assistant", "content": "No. The pump is limited to 20 seconds per run to prevent flooding."}]}

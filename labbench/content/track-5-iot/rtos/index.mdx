@@ -1,0 +1,94 @@
+---
+id: rtos
+title: "Real-time scheduling and RTOS basics"
+track: "Track 5: IoT"
+order: 14
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [interrupts-timers]
+objectives:
+  - Explain tasks, priorities, preemption and deadlines
+  - Check schedulability with utilization
+  - Avoid classic concurrency bugs (blocking, race conditions, priority inversion)
+---
+
+## 1. Many jobs, one CPU
+
+Real devices do several things: read sensors every 10 ms, run a control loop, refresh a display, talk Wi-Fi. A **real-time operating system** (FreeRTOS runs underneath ESP32 firmware) switches between tasks by priority so time-critical work meets its deadlines.
+
+<RTOSViz />
+
+<Diagram
+  title="RTOS building blocks"
+  height={220}
+  nodes={[
+    { id: "task", label: "Tasks", x: 0, y: 0, kind: "app", detail: "Independent loops, each with its own stack and priority." },
+    { id: "sched", label: "Scheduler", x: 230, y: 0, kind: "hw", detail: "Always runs the highest-priority ready task; preempts lower ones." },
+    { id: "q", label: "Queues", x: 460, y: 0, kind: "data", detail: "Pass data between tasks safely (sensor task → upload task)." },
+    { id: "mtx", label: "Mutexes", x: 120, y: 120, kind: "model", detail: "Protect shared resources (the I2C bus, a global variable)." },
+    { id: "sem", label: "Semaphores / notifications", x: 360, y: 120, kind: "model", detail: "Wake a task from an interrupt without busy-waiting." }
+  ]}
+  edges={[["task", "sched"], ["task", "q"], ["task", "mtx"]]}
+/>
+
+<CodeCell
+  title="A race condition, simulated step by step"
+  code={`import random
+# Two tasks each add 1 to a shared counter 1000 times. Each increment is really three steps:
+# READ the counter into a register, ADD 1, WRITE it back. A scheduler may switch tasks between any two steps.
+def run(use_lock, seed=1):
+    rng = random.Random(seed)
+    counter, lock_owner = 0, None
+    tasks = [{"left": 1000, "step": "read", "reg": 0} for _ in range(2)]
+    while any(tk["left"] for tk in tasks):
+        i = rng.choice([k for k, tk in enumerate(tasks) if tk["left"]])      # preemption at any point
+        tk = tasks[i]
+        if use_lock and tk["step"] == "read":
+            if lock_owner not in (None, i):
+                continue                     # blocked: the other task holds the mutex
+            lock_owner = i
+        if tk["step"] == "read":
+            tk["reg"] = counter; tk["step"] = "add"
+        elif tk["step"] == "add":
+            tk["reg"] += 1; tk["step"] = "write"
+        else:
+            counter = tk["reg"]; tk["step"] = "read"; tk["left"] -= 1
+            if use_lock: lock_owner = None   # release after the write
+    return counter
+print("expected 2000")
+print("no lock:  ", run(False), " <- updates lost when a task is preempted between READ and WRITE")
+print("with lock:", run(True))`}
+/>
+
+## Try it live: deadlines under load
+
+<SchedulabilityLab />
+
+<BreakIt title="Block the high-priority task">
+
+Turn preemption off in the scheduler: the long Wi-Fi task now blocks the sensor task, which misses deadlines. Then (with preemption on) raise the CPU load above 100% by increasing execution times: no scheduler can save you. Also research the Mars Pathfinder bug (1997): a priority-inversion problem that rebooted the rover until a mutex setting was changed remotely.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Rate-monotonic scheduling gives the highest priority to…"
+  options={["The longest-running task", "The shortest-period task", "The newest task", "A randomly chosen task"]}
+  answer={1}
+  explain="Shorter periods = tighter deadlines = higher priority; with utilization under ~69% (for many tasks) deadlines are guaranteed."
+/>
+
+<Quiz
+  id="q2"
+  question="Two tasks update the same variable without protection. The risk is…"
+  options={["Nothing; it is perfectly safe", "A race condition that loses updates", "Faster code", "Higher memory use"]}
+  answer={1}
+  explain="Use a mutex, a queue, or atomic operations for shared data."
+/>
+
+<Innovate>
+
+Design the task set for the plant-monitor capstone: sensor reading, pump control, display update, MQTT upload, OTA check. Give each a period, execution time and priority, enter them in the scheduler, and confirm no deadlines are missed.
+
+</Innovate>

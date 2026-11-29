@@ -1,0 +1,109 @@
+---
+id: capstone-research
+title: "Capstone: research mini-project"
+track: "Track 6: Capstones"
+order: 5
+level: advanced
+tier: 2
+est_minutes: 600
+prereqs: [paper-to-code, ablations, custom-components]
+objectives:
+  - Pose a focused research question about a model or training method
+  - Run a fair, multi-seed experiment with baselines and ablations
+  - Write it up as a short paper with honest conclusions
+---
+
+## 1. Turn curiosity into knowledge
+
+Pick a small, answerable question. Good examples:
+
+- Does a gated residual block train faster than a plain residual block on a small transformer?
+- Does label smoothing improve calibration on noisy-label digits?
+- How does LoRA rank affect quality vs adapter size for a 0.5B model on your domain data?
+- Does a physics-informed loss reduce data needs for a cooling-curve model?
+- Do spectral features or raw windows work better for TinyML gesture recognition at a fixed RAM budget?
+
+<Diagram
+  title="Research loop"
+  height={240}
+  steps={[
+    { text: "Question + hypothesis, written before any experiment, with the metric that would confirm or reject it.", active: ["q"] },
+    { text: "Baseline: the strongest simple method under the same budget. Reproduce it first.", active: ["q", "base"] },
+    { text: "Method: implement your change as a single switch in the code.", active: ["base", "method"] },
+    { text: "Experiments: ≥ 3 seeds per variant, same data and compute; ablate each component.", active: ["method", "exp"] },
+    { text: "Analysis: mean ± std, plots, failure cases, where it doesn't help.", active: ["exp", "ana"] },
+    { text: "Write-up: 4 pages: question, method, setup, results, limitations. Share code and logs.", active: ["ana", "paper"] }
+  ]}
+  nodes={[
+    { id: "q", label: "Question", x: 0, y: 60, kind: "app", detail: "" },
+    { id: "base", label: "Baseline", x: 160, y: 60, kind: "model", detail: "" },
+    { id: "method", label: "Your method", x: 320, y: 60, kind: "model", detail: "" },
+    { id: "exp", label: "Experiments", x: 480, y: 60, kind: "loss", detail: "" },
+    { id: "ana", label: "Analysis", x: 640, y: 60, kind: "data", detail: "" },
+    { id: "paper", label: "Write-up", x: 800, y: 60, kind: "app", detail: "" }
+  ]}
+  edges={[["q", "base"], ["base", "method"], ["method", "exp"], ["exp", "ana"], ["ana", "paper"], ["ana", "q", "new question"]]}
+/>
+
+<AblationLab />
+
+<ChecklistLab
+  id="milestones"
+  title="Milestones"
+  tag="Capstone"
+  items={[
+    "M1: One-paragraph proposal: question, hypothesis, metric, baseline, compute budget",
+    "M2: Baseline reproduced with 3 seeds and logged",
+    "M3: Method implemented behind a config flag; overfit-one-batch test passes",
+    "M4: Main comparison done (≥ 3 seeds each), with confidence intervals",
+    "M5: Ablations of each component of the method",
+    "M6: Robustness check on a second dataset or setting",
+    "M7: 4-page write-up with plots, a limitations section and a reproducibility checklist"
+  ]}
+/>
+
+<CodeCell
+  title="Is the difference real? A permutation test on seed results"
+  code={`import numpy as np
+baseline = np.array([0.912, 0.905, 0.918, 0.909, 0.914])
+method   = np.array([0.921, 0.917, 0.925, 0.913, 0.922])
+obs = method.mean() - baseline.mean()
+pooled = np.r_[baseline, method]; rng = np.random.default_rng(0); count = 0; N = 10000
+for _ in range(N):
+    rng.shuffle(pooled)
+    if pooled[5:].mean() - pooled[:5].mean() >= obs: count += 1
+print(f"observed gain {obs:.4f}; p ≈ {count / N:.4f} (chance of a gain this large if the method did nothing)")
+print("report the effect size with its spread, not just the p-value")`}
+/>
+
+## Try it live: seeds and claims
+
+<ReplicationLab />
+
+<BreakIt title="p-hacking yourself">
+
+Try 20 variants, report the one that beat the baseline, and you'll almost always find a "significant" winner by chance. Pre-register your main comparison in M1, report every variant you tried, and treat surprising wins as hypotheses for a follow-up experiment.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your method beats the baseline by 0.5% with one seed. What's missing?"
+  options={["Nothing more is needed", "More seeds, the spread, an ablation", "A bigger GPU", "A longer abstract"]}
+  answer={1}
+  explain="Single-seed differences of that size are often noise."
+/>
+
+<Quiz
+  id="q2"
+  question="Why include a limitations section?"
+  options={["Journals demand it", "It shows where the result may not hold", "To fill space", "To discourage readers"]}
+  answer={1}
+  explain="Honest boundaries are part of the result."
+/>
+
+<Innovate>
+
+Share your write-up and code with someone else and ask them to reproduce one number from it using only your README. Every question they ask is a missing detail. That's the final test of a research project.
+
+</Innovate>

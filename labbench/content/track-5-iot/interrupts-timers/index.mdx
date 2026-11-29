@@ -1,0 +1,121 @@
+---
+id: interrupts-timers
+title: "Interrupts, timers and debouncing"
+track: "Track 5: IoT"
+order: 11
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [mcu-gpio]
+objectives:
+  - Compare polling with interrupts
+  - Debounce mechanical switches
+  - Use hardware timers for regular tasks without blocking the main loop
+---
+
+## 1. Don't keep asking, get notified
+
+**Polling**: check the pin in a loop. Simple, but slow polls miss short events and fast polls waste energy. **Interrupts**: the hardware calls your handler the instant an edge happens.
+
+<DebounceViz />
+
+<Diagram
+  title="What happens on an interrupt"
+  height={200}
+  steps={[
+    { text: "The main loop is doing its work (or sleeping).", active: ["main"] },
+    { text: "A pin edge (button press, sensor 'data ready') triggers the interrupt controller.", active: ["edge", "ctrl"] },
+    { text: "The CPU pauses the main code and runs your handler (ISR). Keep it SHORT: set a flag, record a time.", active: ["ctrl", "isr"] },
+    { text: "Return to the main loop, which sees the flag and does the slow work (printing, Wi-Fi).", active: ["isr", "main"] }
+  ]}
+  nodes={[
+    { id: "main", label: "Main loop", x: 0, y: 60, kind: "app", detail: "" },
+    { id: "edge", label: "Pin edge", x: 200, y: 0, kind: "hw", detail: "Falling or rising." },
+    { id: "ctrl", label: "Interrupt controller", x: 400, y: 0, kind: "hw", detail: "" },
+    { id: "isr", label: "Handler (ISR)", x: 400, y: 120, kind: "model", detail: "No printing, no sleeping, no memory allocation (ideally)." }
+  ]}
+  edges={[["edge", "ctrl"], ["ctrl", "isr"], ["isr", "main"], ["main", "edge", "…"]]}
+/>
+
+<MicroSim
+  title="Interrupt-driven button with debouncing"
+  seconds={10}
+  parts={[{ type: "button", pin: 14 }, { type: "led", pin: 2, color: "#ffd60a" }]}
+  code={`from machine import Pin
+import time
+
+led = Pin(2, Pin.OUT)
+button = Pin(14, Pin.IN, Pin.PULL_UP)
+presses = 0
+last_ms = -1000
+DEBOUNCE_MS = 50
+
+def on_press(pin):
+    global presses, last_ms
+    now = time.ticks_ms()
+    if time.ticks_diff(now, last_ms) > DEBOUNCE_MS:   # ignore bounces
+        presses += 1
+        led.toggle()
+    last_ms = now
+
+button.irq(trigger=Pin.IRQ_FALLING, handler=on_press)
+
+for second in range(10):
+    print("main loop alive, presses so far:", presses)
+    time.sleep(1)`}
+/>
+
+Change the button timing to `2-2.01, 2.015-2.02, 2.03-3, 6-6.4` (a bouncy first press). With `DEBOUNCE_MS = 0` the count is wrong; with 50 it's right.
+
+<MicroSim
+  title="A hardware timer: blink without blocking"
+  seconds={6}
+  parts={[{ type: "led", pin: 2, color: "#ff3b30", label: "timer LED" }, { type: "led", pin: 4, color: "#0a84ff", label: "main-loop LED" }]}
+  code={`from machine import Pin, Timer
+import time
+
+fast = Pin(2, Pin.OUT)
+slow = Pin(4, Pin.OUT)
+
+def tick(t):
+    fast.toggle()                     # runs every 200 ms, whatever the main loop is doing
+
+Timer(0).init(period=200, mode=Timer.PERIODIC, callback=tick)
+
+while True:
+    slow.toggle()
+    print("main loop doing slow work...")
+    time.sleep(1)`}
+/>
+
+## Try it live: timer settings
+
+<TimerMathLab />
+
+<BreakIt title="Slow handler">
+
+In the interrupt example, add `time.sleep(1)` inside `on_press` (never do this on real hardware). In real firmware this would freeze everything for a second and can crash Wi-Fi. Rule: handlers set flags; the main loop does the work. Also try a polling interval of 60 ms in the bounce visualizer: the 6 ms press is missed.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why debounce a button?"
+  options={["To make the button louder", "Contacts bounce, making extra edges", "To save battery power", "Because Wi-Fi interferes with it"]}
+  answer={1}
+  explain="Ignore edges within ~20–50 ms of the first one, or filter in hardware with an RC circuit."
+/>
+
+<Quiz
+  id="q2"
+  question="What should an interrupt handler do?"
+  options={["Everything, including Wi-Fi uploads", "Set a flag and return fast", "Sleep", "Print debug text"]}
+  answer={1}
+  explain="Long handlers block other interrupts and the main program."
+/>
+
+<Innovate>
+
+Build a rain gauge counter: a tipping-bucket switch on GPIO 14 closes once per 0.2 mm of rain. Count tips with an interrupt, and use a timer to print rainfall per minute. Simulate rain with several short button presses.
+
+</Innovate>

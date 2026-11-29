@@ -1,0 +1,107 @@
+---
+id: pandas-plotting
+title: Tables with pandas, pictures with plots
+track: "Track 0: Foundations"
+order: 3
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [numpy-broadcasting]
+objectives:
+  - Load, filter, group and summarize a table with pandas
+  - Profile a dataset for missing values, outliers and leaks
+  - Choose the right plot for a question
+---
+
+## 1. A DataFrame is a spreadsheet you can program
+
+Most real ML projects start with a table. pandas gives you named columns, filtering, grouping and joins.
+
+<Diagram
+  title="The everyday pandas workflow"
+  height={200}
+  steps={[
+    { text: "Load a CSV, database query or Excel sheet into a DataFrame.", active: ["load"] },
+    { text: "Inspect: head(), info(), describe(). How many rows? Which columns are numbers? What is missing?", active: ["inspect"] },
+    { text: "Clean: fix types, handle missing values, remove impossible rows.", active: ["clean"] },
+    { text: "Explore: group, aggregate and plot to find patterns.", active: ["explore"] },
+    { text: "Hand the cleaned features to a model (as a NumPy array).", active: ["model"] }
+  ]}
+  nodes={[
+    { id: "load", label: "Load", x: 0, y: 60, kind: "data", detail: "pd.read_csv('file.csv')" },
+    { id: "inspect", label: "Inspect", x: 150, y: 60, kind: "data", detail: "df.head(), df.info(), df.describe()" },
+    { id: "clean", label: "Clean", x: 300, y: 60, kind: "data", detail: "df.dropna(), df.fillna(), astype(), filtering" },
+    { id: "explore", label: "Explore", x: 450, y: 60, kind: "data", detail: "df.groupby('col').mean(), plots" },
+    { id: "model", label: "Model", x: 600, y: 60, kind: "model", detail: "X = df[features].to_numpy()" }
+  ]}
+  edges={[["load", "inspect"], ["inspect", "clean"], ["clean", "explore"], ["explore", "model"]]}
+/>
+
+## 2. Explore a real table
+
+This playground has a house-price table with deliberate problems hidden in it. Check the warnings, the profile tab and the plots.
+
+<DataLab initial="houses" />
+
+## 3. The same in pandas code
+
+<CodeCell
+  title="Load, profile, group, plot"
+  code={`import pandas as pd, numpy as np, io
+import matplotlib.pyplot as plt
+
+csv = "\\n".join(["area,bedrooms,age,price"] + [f"{a},{max(1,round(a/40))},{age},{round(a*2.1-age*0.8+60)}" for a, age in zip(range(40, 200, 8), range(0, 60, 3))])
+df = pd.read_csv(io.StringIO(csv))
+print(df.head())
+print(df.describe().round(1))
+print(df.groupby("bedrooms")["price"].mean().round(1))
+
+fig, ax = plt.subplots(1, 2, figsize=(8, 3))
+ax[0].hist(df["price"], bins=10); ax[0].set_title("price distribution")
+ax[1].scatter(df["area"], df["price"]); ax[1].set_title("price vs area")
+plt.tight_layout()`}
+/>
+
+<Callout kind="note" title="Which plot answers which question?">
+
+- **How is one variable spread?** Histogram or box plot.
+- **How do two numbers relate?** Scatter plot.
+- **How does a value change over time?** Line plot.
+- **How do groups compare?** Bar chart of group means (with error bars).
+- **Which features move together?** Correlation heatmap.
+
+</Callout>
+
+## Try it live: group-by
+
+<GroupByLab />
+
+<BreakIt title="Let bad data fool you">
+
+1. In the playground's **Profile** tab, find the house with a sale price far above all others. Plot price vs area and spot it.
+2. Look at the warning about `price_per_m2`. It is computed from the sale price, so it would not exist when predicting a new house's price. A model using it would look brilliant in testing and fail in reality: **target leakage**.
+3. Switch the histogram to `age_years` and note the missing values. Dropping those rows silently removes data; filling with the mean hides that it was missing.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="You want to know whether bigger houses cost more. Which plot?"
+  options={["Histogram of price", "Scatter plot of area vs price", "Pie chart of bedrooms", "Line plot of row number vs price"]}
+  answer={1}
+  explain="A scatter plot shows how two numeric variables relate. Each dot is one house."
+/>
+
+<Quiz
+  id="q2"
+  question="A column is perfectly correlated with the target and is calculated from it. What should you do?"
+  options={["Keep it: high correlation is good", "Remove it: it leaks the answer", "Square it", "Use it only in the test set"]}
+  answer={1}
+  explain="Features must be available at prediction time. A column derived from the target is leakage and gives fake accuracy."
+/>
+
+<Innovate>
+
+Upload your own CSV in the playground (any spreadsheet saved as CSV). Write down three questions you could answer with it, and which plot would answer each.
+
+</Innovate>

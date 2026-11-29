@@ -1,0 +1,95 @@
+---
+id: clustering
+title: "Clustering: k-means, DBSCAN, hierarchical"
+track: "Track 1: Classical ML"
+order: 13
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [what-is-ml, linear-algebra]
+objectives:
+  - Run k-means step by step and explain why it converges
+  - Choose k with the elbow and silhouette methods
+  - Know when to use DBSCAN or hierarchical clustering instead
+---
+
+## 1. k-means in two alternating steps
+
+<Diagram
+  title="Lloyd's algorithm"
+  height={180}
+  steps={[
+    { text: "Place k centroids (randomly, or smartly with k-means++ which spreads them out).", active: ["init"] },
+    { text: "Assign: each point joins its nearest centroid.", active: ["assign"] },
+    { text: "Update: move each centroid to the mean of its points.", active: ["update"] },
+    { text: "Repeat until assignments stop changing. Each step can only lower the total squared distance (inertia), so it always converges, though maybe to a poor local optimum.", active: ["assign", "update", "done"] }
+  ]}
+  nodes={[
+    { id: "init", label: "Init centroids", x: 0, y: 60, kind: "model", detail: "Random or k-means++." },
+    { id: "assign", label: "Assign points", x: 180, y: 60, kind: "data", detail: "Nearest centroid wins." },
+    { id: "update", label: "Move centroids", x: 360, y: 60, kind: "model", detail: "Mean of members." },
+    { id: "done", label: "Converged", x: 540, y: 60, kind: "loss", detail: "No point changes cluster." }
+  ]}
+  edges={[["init", "assign"], ["assign", "update"], ["update", "assign", "repeat"], ["update", "done"]]}
+/>
+
+<KMeansLab />
+
+<CodeCell
+  title="k-means vs DBSCAN on non-round shapes"
+  code={`import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.cluster import KMeans, DBSCAN, AgglomerativeClustering
+from sklearn.metrics import silhouette_score
+X, _ = make_moons(400, noise=0.06, random_state=0)
+algos = {"k-means (k=2)": KMeans(2, n_init=10, random_state=0), "DBSCAN": DBSCAN(eps=0.2, min_samples=5), "single-linkage": AgglomerativeClustering(2, linkage="single")}
+fig, axes = plt.subplots(1, 3, figsize=(9, 2.8))
+for ax, (name, a) in zip(axes, algos.items()):
+    lab = a.fit_predict(X)
+    ax.scatter(X[:, 0], X[:, 1], c=lab, s=8, cmap="tab10"); ax.set_title(name)
+    print(f"{name:16s} clusters: {len(set(lab) - {-1})}  noise points: {(lab == -1).sum()}")
+plt.tight_layout()`}
+/>
+
+<Callout kind="note" title="Choosing a method">
+
+- **k-means**: round, similar-sized clusters; you know roughly k; fast on big data.
+- **DBSCAN**: arbitrary shapes, finds k itself, marks outliers as noise; struggles with varying density.
+- **Hierarchical**: gives a tree (dendrogram) of nested clusters; good for small data and exploring.
+- **Gaussian mixtures**: soft assignments (probabilities), elliptical clusters.
+
+</Callout>
+
+## Try it live: choosing k
+
+<ChooseKLab />
+
+<BreakIt title="Make k-means fail">
+
+1. Set real clusters to 4 and k to 4, choose **random** init and press "New random start" a few times: sometimes two centroids share one blob while another blob is split. k-means++ largely fixes this.
+2. In the code, k-means cuts the two moons straight down the middle. Its "round clusters" assumption is wrong for that data.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="In the elbow plot, inertia always decreases as k grows. Why not just pick the largest k?"
+  options={["Computing inertia gets too slow", "Every point is its own cluster", "Inertia rises again past some k", "k has to be an even number"]}
+  answer={1}
+  explain="You want the point where extra clusters stop giving much improvement: the elbow. Also use silhouette scores and domain sense."
+/>
+
+<Quiz
+  id="q2"
+  question="Which algorithm can label some points as 'noise'?"
+  options={["k-means", "DBSCAN", "Linear regression", "PCA"]}
+  answer={1}
+  explain="DBSCAN only grows clusters from dense regions; isolated points get label −1."
+/>
+
+<Innovate>
+
+Cluster the iris data (petal length and width only) with k = 3 and compare clusters to the true species using `adjusted_rand_score`. Then think: if clusters don't match labels, is the clustering wrong, or are the labels capturing something else?
+
+</Innovate>

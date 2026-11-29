@@ -1,0 +1,117 @@
+---
+id: deployment
+title: "Deploying models: ONNX, edge devices, desktop apps"
+track: "Track 4: AI Applications"
+order: 11
+level: advanced
+tier: 2
+est_minutes: 45
+prereqs: [serve-api, quantization-pruning]
+objectives:
+  - Export models to portable formats (ONNX, TFLite, GGUF)
+  - "Pick a deployment target: server, laptop, phone, Raspberry Pi, microcontroller"
+  - Plan latency, memory, updates and monitoring
+---
+
+## 1. Train anywhere, run everywhere
+
+<Diagram
+  title="Deployment paths"
+  height={260}
+  nodes={[
+    { id: "train", label: "Trained model (PyTorch / sklearn)", x: 260, y: 0, kind: "model", detail: "" },
+    { id: "onnx", label: "ONNX", x: 0, y: 110, kind: "data", detail: "Open format; ONNX Runtime runs it on CPU/GPU/NPU, in browsers (WebGPU/WASM) and on mobile." },
+    { id: "tfl", label: "TFLite / LiteRT", x: 180, y: 110, kind: "data", detail: "Android, Raspberry Pi; TFLite Micro for microcontrollers (int8)." },
+    { id: "gguf", label: "GGUF", x: 360, y: 110, kind: "data", detail: "Quantized LLMs for llama.cpp / Ollama on laptops and Pis." },
+    { id: "srv", label: "API server", x: 540, y: 110, kind: "data", detail: "FastAPI + the native model; easiest to update." },
+    { id: "where", label: "Targets", x: 260, y: 220, kind: "hw", detail: "Cloud/PC, browser, phone, Raspberry Pi, ESP32." }
+  ]}
+  edges={[["train", "onnx"], ["train", "tfl"], ["train", "gguf"], ["train", "srv"], ["onnx", "where"], ["tfl", "where"], ["gguf", "where"], ["srv", "where"]]}
+/>
+
+<FormulaLab
+  title="Will it run in time on the device?"
+  inputs={[
+    { id: "params", label: "Model parameters (millions)", min: 0.01, max: 1000, value: 3, log: true },
+    { id: "bits", label: "Bits per weight", options: [{ label: "32 (float)", value: 32 }, { label: "8 (int8)", value: 8 }, { label: "4", value: 4 }], value: 8 },
+    { id: "gops", label: "Device speed (billion ops/s, rough)", options: [{ label: "ESP32-S3 (~0.5)", value: 0.5 }, { label: "Raspberry Pi 5 (~30)", value: 30 }, { label: "Laptop CPU (~200)", value: 200 }, { label: "Phone NPU (~2000)", value: 2000 }], value: 30 },
+    { id: "fps", label: "Required predictions per second", min: 0.1, max: 60, value: 10, log: true }
+  ]}
+  compute={(v) => {
+    const ms = ((2 * v.params * 1e6) / (v.gops * 1e9)) * 1000;
+    const mb = (v.params * 1e6 * v.bits) / 8 / 1e6;
+    const budget = 1000 / v.fps;
+    return {
+      outputs: [
+        { label: "Model size", value: mb, unit: "MB" },
+        { label: "Est. latency per prediction", value: ms, unit: "ms" },
+        { label: "Time budget per prediction", value: budget, unit: "ms" },
+        { label: "Feasible?", value: ms < budget ? "yes" : "no: shrink the model or pick faster hardware", tone: ms < budget ? "ok" : "bad" }
+      ],
+      note: "≈ 2 operations per parameter per prediction for dense nets; CNNs reuse weights, so they can need far more ops per parameter. Very rough, measure on the device."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Export a PyTorch model to ONNX and run it with ONNX Runtime (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn, numpy as np, onnxruntime as ort, time
+net = nn.Sequential(nn.Linear(16, 64), nn.ReLU(), nn.Linear(64, 3)).eval()
+x = torch.randn(1, 16)
+torch.onnx.export(net, x, "model.onnx", input_names=["x"], output_names=["y"], dynamic_axes={"x": {0: "batch"}})
+sess = ort.InferenceSession("model.onnx", providers=["CPUExecutionProvider"])
+y_onnx = sess.run(None, {"x": x.numpy()})[0]
+print("max difference vs PyTorch:", float(np.abs(y_onnx - net(x).detach().numpy()).max()))
+t = time.perf_counter()
+for _ in range(1000): sess.run(None, {"x": x.numpy()})
+print(f"ONNX Runtime latency: {(time.perf_counter() - t):.3f} ms per call")
+# quantize to int8: from onnxruntime.quantization import quantize_dynamic; quantize_dynamic("model.onnx", "model.int8.onnx")`}
+/>
+
+<ChecklistLab
+  id="deploy"
+  title="Deployment readiness"
+  items={[
+    "Exported model gives the same outputs as the training framework (within tolerance)",
+    "Preprocessing on the device is identical to training (same scaling, same features)",
+    "Latency and memory measured on the real target device",
+    "Input validation and safe fallback when the model fails",
+    "Model version reported in outputs and logs",
+    "Update mechanism (OTA for devices, rolling deploy for servers) and rollback plan",
+    "Monitoring for drift and accuracy over time",
+    "Privacy: what data leaves the device, and why"
+  ]}
+/>
+
+## Try it live: pick the variant for the device
+
+<DeployParetoLab />
+
+<BreakIt title="Different numbers on the device">
+
+Export a model but forget that training used images normalized with mean/std while the device sends raw 0–255 pixels: predictions collapse to one class. Always compare outputs on the same 10 test inputs in the training environment and on the device. The checklist's first two items exist because of this bug.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why export to ONNX?"
+  options={["It trains models faster", "A portable model format", "It's required by Python", "It makes models bigger"]}
+  answer={1}
+  explain="Train in PyTorch, run in C++, C#, JavaScript, mobile or edge runtimes."
+/>
+
+<Quiz
+  id="q2"
+  question="A model needs 80 ms per prediction on a Pi, but the app needs 30 predictions/s. Options?"
+  options={["Nothing can be done", "Shrink the model or speed it up", "Raise the learning rate", "Retrain on more data"]}
+  answer={1}
+  explain="Budget = 33 ms per prediction; you must cut cost by ~2.5× or relax the requirement."
+/>
+
+<Innovate>
+
+Take the TinyML gesture model from Track 5 (or the digits MLP) and plan its deployment to three targets: browser (ONNX Runtime Web), Raspberry Pi (ONNX/TFLite), and ESP32 (TFLite Micro int8). For each, list the export command, expected size and the preprocessing you must reimplement.
+
+</Innovate>

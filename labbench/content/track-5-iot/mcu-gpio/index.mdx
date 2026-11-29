@@ -1,0 +1,130 @@
+---
+id: mcu-gpio
+title: "Microcontrollers and GPIO: blink, read, react"
+track: "Track 5: IoT"
+order: 10
+level: beginner
+tier: 1
+est_minutes: 45
+prereqs: [components]
+objectives:
+  - Know what is inside a microcontroller and how it differs from a computer
+  - Write MicroPython to drive outputs and read inputs with pull-up resistors
+  - Flash code to a real ESP32 or Raspberry Pi Pico
+---
+
+## 1. A computer on one chip
+
+<Diagram
+  title="Inside an ESP32"
+  height={240}
+  nodes={[
+    { id: "cpu", label: "CPU (2 cores, 240 MHz)", x: 220, y: 0, kind: "hw", detail: "Runs your program. Far slower than a PC, but uses milliwatts." },
+    { id: "ram", label: "RAM (~520 KB)", x: 0, y: 0, kind: "hw", detail: "Working memory. Thousands of times less than a laptop." },
+    { id: "flash", label: "Flash (4 MB+)", x: 440, y: 0, kind: "hw", detail: "Stores your program and files; survives power-off." },
+    { id: "gpio", label: "GPIO pins", x: 0, y: 120, kind: "hw", detail: "Digital in/out at 3.3 V. Some have ADC, PWM, touch, DAC." },
+    { id: "periph", label: "Peripherals", x: 220, y: 120, kind: "hw", detail: "Timers, UART, I2C, SPI, ADC, PWM: hardware that works in parallel with the CPU." },
+    { id: "radio", label: "Wi-Fi + Bluetooth", x: 440, y: 120, kind: "net", detail: "Built-in radio: why the ESP32 is so popular for IoT." }
+  ]}
+  edges={[["cpu", "ram"], ["cpu", "flash"], ["cpu", "periph"], ["periph", "gpio"], ["cpu", "radio"]]}
+/>
+
+## 2. Blink: the "hello world" of hardware
+
+<MicroSim
+  title="Blink an LED"
+  seconds={6}
+  parts={[{ type: "led", pin: 2, color: "#ff3b30" }]}
+  code={`from machine import Pin
+import time
+
+led = Pin(2, Pin.OUT)      # GPIO 2 is the on-board LED on many ESP32 boards
+
+for i in range(10):
+    led.on()
+    print("on", i)
+    time.sleep(0.25)
+    led.off()
+    time.sleep(0.25)`}
+/>
+
+Try: blink faster, make a "heartbeat" pattern (two quick blinks, pause), or Morse code for SOS.
+
+## 3. Reading a button: pull-ups
+
+An input pin that isn't connected "floats" and reads random values. A **pull-up resistor** (built into the chip, enabled with `Pin.PULL_UP`) holds it at 1; pressing the button connects it to ground, so pressed = 0.
+
+<Diagram
+  title="Button with internal pull-up"
+  height={190}
+  nodes={[
+    { id: "v", label: "3.3 V", x: 0, y: 0, kind: "hw", detail: "" },
+    { id: "r", label: "internal pull-up (~45 kΩ)", x: 200, y: 0, kind: "hw", detail: "Weak resistor inside the chip." },
+    { id: "pin", label: "GPIO 14", x: 420, y: 0, kind: "hw", detail: "Reads 1 when released, 0 when pressed." },
+    { id: "btn", label: "Button", x: 420, y: 110, kind: "hw", detail: "Connects the pin to ground when pressed." },
+    { id: "g", label: "GND", x: 620, y: 110, kind: "hw", detail: "" }
+  ]}
+  edges={[["v", "r"], ["r", "pin"], ["pin", "btn"], ["btn", "g"]]}
+/>
+
+<MicroSim
+  title="Toggle an LED with a button"
+  seconds={10}
+  parts={[{ type: "button", pin: 14 }, { type: "led", pin: 2, color: "#34c759" }]}
+  code={`from machine import Pin
+import time
+
+button = Pin(14, Pin.IN, Pin.PULL_UP)
+led = Pin(2, Pin.OUT)
+last = 1
+
+while True:
+    now = button.value()
+    if last == 1 and now == 0:        # falling edge = just pressed
+        led.toggle()
+        print("pressed! LED is now", led.value())
+    last = now
+    time.sleep_ms(20)`}
+/>
+
+<Callout kind="tip" title="Running this on a real board (tier 3)">
+
+1. Install Thonny (thonny.org). Plug in the ESP32 or Pico by USB.
+2. Thonny → Tools → Options → Interpreter → "MicroPython (ESP32)" → "Install or update MicroPython" to flash the firmware.
+3. Paste the code into Thonny and press Run. Save it as `main.py` on the device to run at boot.
+4. Alternative: `pip install mpremote` and `mpremote run blink.py`.
+
+</Callout>
+
+## Try it live: wire an input pin
+
+<PinLab />
+
+<BreakIt title="Floating inputs and bounce">
+
+1. In the button example, remove `Pin.PULL_UP` mentally: on real hardware the pin would read random values when the button isn't pressed, triggering phantom presses.
+2. Change the button timing to `2-2.02, 2.03-2.05, 2.06-3` (a bouncy press). Watch the LED toggle several times for one press. Fixed in the next lesson.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="With a pull-up and a button to ground, the pin reads…"
+  options={["1 when pressed, 0 when released", "0 when pressed, 1 when released", "Always 0", "A random value"]}
+  answer={1}
+  explain="Pressed connects the pin to ground (0); released, the pull-up holds it at 1."
+/>
+
+<Quiz
+  id="q2"
+  question="Main difference between a microcontroller and a Raspberry Pi?"
+  options={["There is no real difference", "MCU: bare metal, KB of RAM; Pi: full OS, GB", "Microcontrollers can't use Wi-Fi", "A Pi has no GPIO pins"]}
+  answer={1}
+  explain="Microcontrollers: real-time, low power, instant boot. Pis: Linux, Python packages, cameras, ML models."
+/>
+
+<Innovate>
+
+Write a "reaction time game": the LED turns on after a random delay, and the program prints how many milliseconds you took to press the button (use `time.ticks_ms()`). Set the simulated button press to check your logic.
+
+</Innovate>

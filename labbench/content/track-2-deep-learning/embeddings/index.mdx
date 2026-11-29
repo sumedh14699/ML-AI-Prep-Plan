@@ -1,0 +1,107 @@
+---
+id: embeddings
+title: "Embeddings: meaning as vectors"
+track: "Track 2: Deep Learning"
+order: 10
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [linear-algebra, mlp-and-activations]
+objectives:
+  - Explain why one-hot vectors are poor and learned embeddings are rich
+  - Measure similarity with cosine and do analogy arithmetic
+  - Know how embeddings are learned (word2vec idea) and used (search, RAG, recommendation)
+---
+
+## 1. From IDs to meaning
+
+A word, product or user is just an ID. One-hot vectors make every pair equally different ("cat" is as far from "kitten" as from "truck"). An **embedding** is a learned dense vector where similar things end up close together.
+
+<EmbeddingExplorer />
+
+<Diagram
+  title="How embeddings are learned: predict the context"
+  height={210}
+  steps={[
+    { text: "Take a sentence: 'the kitten sat on the mat'. Pick a centre word ('kitten').", active: ["s"] },
+    { text: "Look up its embedding vector (a row of a big learned matrix).", active: ["s", "e"] },
+    { text: "Train it to predict the surrounding words ('the', 'sat'). Words in similar contexts get pushed toward similar vectors.", active: ["e", "p"] },
+    { text: "After billions of examples, directions in the space encode meaning: gender, plurality, tense, topic.", active: ["p", "space"] }
+  ]}
+  nodes={[
+    { id: "s", label: "Text corpus", x: 0, y: 60, kind: "data", detail: "Billions of words." },
+    { id: "e", label: "Embedding lookup", x: 180, y: 60, kind: "model", detail: "Vocabulary × dimension matrix (e.g. 50,000 × 300)." },
+    { id: "p", label: "Predict neighbours", x: 360, y: 60, kind: "loss", detail: "word2vec skip-gram with negative sampling." },
+    { id: "space", label: "Semantic space", x: 540, y: 60, kind: "app", detail: "Used for search, clustering, recommendations, and as the input layer of LLMs." }
+  ]}
+  edges={[["s", "e"], ["e", "p"], ["p", "space"]]}
+/>
+
+<CodeCell
+  title="Learn word vectors from co-occurrence (PPMI + SVD, no neural net needed)"
+  code={`import numpy as np
+corpus = """the king rules the kingdom . the queen rules the kingdom . the prince will rule the kingdom . the princess will rule the kingdom .
+the king wears a crown . the queen wears a crown . the prince wears a crown . the princess wears a crown .
+the man walks the dog . the woman walks the dog . the boy walks the dog . the girl walks the dog .
+the man reads a book . the woman reads a book . the boy reads a book . the girl reads a book .
+the dog chases the cat . the puppy chases the kitten . the cat chases a mouse . the kitten chases a mouse .
+the dog eats food . the puppy eats food . the cat eats food . the kitten eats food .
+the dog barks . the puppy barks . the cat meows . the kitten meows .
+we eat bread . we eat rice . we eat apples . we cook bread . we cook rice . we cook soup . we eat soup .""".split()
+vocab = sorted(set(corpus)); ix = {w: i for i, w in enumerate(vocab)}
+C = np.zeros((len(vocab), len(vocab)))
+for i, w in enumerate(corpus):                       # count neighbours within 2 words
+    for j in range(max(0, i - 2), min(len(corpus), i + 3)):
+        if i != j: C[ix[w], ix[corpus[j]]] += 1
+total = C.sum(); pw = C.sum(1, keepdims=True) / total; pc = C.sum(0, keepdims=True) / total
+PPMI = np.maximum(np.log((C / total + 1e-12) / (pw * pc)), 0)   # how much more often than chance two words co-occur
+U, S, Vt = np.linalg.svd(PPMI)
+E = U[:, :10] * S[:10]                              # 10-dimensional embeddings
+E /= np.linalg.norm(E, axis=1, keepdims=True)
+def nearest(w, k=3):
+    sims = E @ E[ix[w]]
+    return [vocab[i] for i in np.argsort(-sims) if vocab[i] != w][:k]
+for w in ["king", "boy", "kitten", "bread"]:
+    print(w, "->", nearest(w))`}
+/>
+
+<Callout kind="tip" title="Where you'll use embeddings">
+
+- **Semantic search / RAG**: embed documents and queries; nearest neighbours = relevant passages.
+- **Recommendations**: users and items in one space; recommend items near the user.
+- **Clustering and deduplication** of texts or images.
+- **LLMs**: the first layer maps each token ID to an embedding.
+
+</Callout>
+
+## Try it live: train word vectors
+
+<EmbeddingTrainLab />
+
+<BreakIt title="Bias lives in the geometry">
+
+Embeddings learned from human text absorb its stereotypes (classic example: "man is to programmer as woman is to homemaker"). In the playground the vectors are hand-made and neutral, but real ones aren't. Always test embeddings for unwanted associations before using them in decisions about people.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why not just use one-hot vectors for words?"
+  options={["They are too small", "No notion of similarity", "They can't be stored", "They are learned"]}
+  answer={1}
+  explain="Embeddings let 'kitten' benefit from what the model learned about 'cat'."
+/>
+
+<Quiz
+  id="q2"
+  question="king − man + woman ≈ queen works because…"
+  options={["The model memorised this exact analogy", "Directions encode relationships", "It is a pure coincidence", "The words share many letters"]}
+  answer={1}
+  explain="Linear structure emerges from co-occurrence statistics: relationships become vector offsets."
+/>
+
+<Innovate>
+
+Add a few sentences about your own domain (e.g. sensors: "temperature sensor reads celsius", "humidity sensor reads percent") to the corpus and check which words become neighbours. How much text do you need before the neighbours make sense? This is why pretrained embedding models are so valuable.
+
+</Innovate>

@@ -1,0 +1,103 @@
+---
+id: derivatives
+title: Derivatives and gradients as slope arrows
+track: "Track 0: Foundations"
+order: 7
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [linear-algebra]
+objectives:
+  - Read a derivative as "how fast the output changes when I nudge the input"
+  - Use the chain rule, the engine of backpropagation
+  - See a gradient as an arrow pointing uphill on a loss surface
+---
+
+## 1. The derivative is a slope
+
+Training a model means asking: *if I nudge this weight a little, does the loss go up or down, and how fast?* That is exactly a derivative.
+
+<FunctionPlotLab
+  title="Slopes of everyday functions"
+  fns={[
+    { name: "x²", f: (x) => x * x },
+    { name: "sin(x)", f: (x) => Math.sin(x) },
+    { name: "eˣ", f: (x) => Math.exp(x) }
+  ]}
+  domain={[-3, 3]}
+  yDomain={[-3, 6]}
+/>
+
+Turn on **Show derivative** and move the probe. Where x² has its minimum, the slope is 0. That is how optimizers know they've arrived.
+
+## 2. The chain rule
+
+If y depends on u and u depends on x, then dy/dx = dy/du · du/dx. A neural network is a long chain of functions, and backpropagation is just the chain rule applied from the loss back to every weight.
+
+<Diagram
+  title="Chain rule through a tiny computation"
+  height={190}
+  steps={[
+    { text: "Forward: x = 3 goes into u = 2x = 6.", active: ["x", "u"] },
+    { text: "Then y = u² = 36.", active: ["u", "y"] },
+    { text: "Backward: dy/du = 2u = 12.", active: ["y", "u"] },
+    { text: "du/dx = 2, so dy/dx = 12 × 2 = 24. Multiply local slopes along the path.", active: ["u", "x"] }
+  ]}
+  nodes={[
+    { id: "x", label: "x = 3", x: 0, y: 60, kind: "data", detail: "The input (or a weight)." },
+    { id: "u", label: "u = 2x", x: 220, y: 60, kind: "model", detail: "Local slope du/dx = 2." },
+    { id: "y", label: "y = u²", x: 440, y: 60, kind: "loss", detail: "Local slope dy/du = 2u." }
+  ]}
+  edges={[["x", "u"], ["u", "y"]]}
+/>
+
+<CodeCell
+  title="Check a derivative numerically"
+  predict="What is d/dx of (2x)² at x = 3?"
+  code={`def f(x):
+    return (2 * x) ** 2
+
+x, h = 3.0, 1e-5
+numeric = (f(x + h) - f(x - h)) / (2 * h)
+analytic = 8 * x          # chain rule: 2*(2x)*2
+print("numeric :", round(numeric, 5))
+print("analytic:", analytic)`}
+/>
+
+## 3. Gradients in many dimensions
+
+With many weights, the **gradient** is the vector of all partial derivatives. It points in the direction of steepest increase. Gradient descent steps the opposite way. Click on the landscape to start somewhere and race the optimizers:
+
+<OptimizerRaceLab />
+
+## Try it live: walk downhill in two dimensions
+
+<LossSurfaceLab />
+
+<BreakIt title="Bad numerical derivatives">
+
+In the code, set `h = 1e-15` and run. The answer becomes garbage because of floating-point rounding. Set `h = 1` and it is just inaccurate. Numerical derivatives are great for *checking* gradients ("gradient checking"), but frameworks compute exact ones with automatic differentiation.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The gradient of the loss with respect to a weight is −2.5. To reduce the loss you should…"
+  options={["Decrease the weight", "Increase the weight", "Leave it", "Set it to zero"]}
+  answer={1}
+  explain="A negative slope means the loss falls as the weight rises. Gradient descent does w ← w − lr·(−2.5), which increases w."
+/>
+
+<Quiz
+  id="q2"
+  question="Backpropagation is best described as…"
+  options={["A new kind of neural network", "The chain rule, run backwards", "Random search over weights", "A data cleaning step"]}
+  answer={1}
+  explain="It reuses intermediate results so all gradients cost about as much as one extra forward pass."
+/>
+
+<Innovate>
+
+Add a function of your own to the code cell, such as `f(x) = sin(x²)`, and work out its derivative with the chain rule by hand. Check it numerically. Then try a function of two variables and compute both partial derivatives.
+
+</Innovate>

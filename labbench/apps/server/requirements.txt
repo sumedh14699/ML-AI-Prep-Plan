@@ -1,0 +1,16 @@
+# Core: needed for the server and most "local server" code cells
+fastapi>=0.110,<1
+uvicorn>=0.29
+pydantic>=2.6
+httpx>=0.27
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+scipy>=1.11
+matplotlib>=3.8
+joblib>=1.3
+requests>=2.31
+pyserial>=3.5
+cryptography>=42
+paho-mqtt>=2.0
+lancedb>=0.6

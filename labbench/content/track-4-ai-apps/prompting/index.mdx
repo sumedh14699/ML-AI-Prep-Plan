@@ -1,0 +1,107 @@
+---
+id: prompting
+title: Prompt engineering that works
+track: "Track 4: AI Applications"
+order: 2
+level: beginner
+tier: 2
+est_minutes: 40
+prereqs: [local-chatbot]
+objectives:
+  - Write prompts with a clear role, task, context, format and examples
+  - Get structured (JSON) output reliably
+  - Test prompts systematically instead of by feel
+---
+
+## 1. The parts of a good prompt
+
+<Diagram
+  title="Prompt anatomy"
+  height={230}
+  nodes={[
+    { id: "role", label: "Role / audience", x: 0, y: 0, kind: "app", detail: "'You classify support tickets for a greenhouse device company.'" },
+    { id: "task", label: "Task", x: 200, y: 0, kind: "app", detail: "One clear instruction. Say what to do, not only what to avoid." },
+    { id: "ctx", label: "Context", x: 400, y: 0, kind: "data", detail: "Relevant facts, documents (RAG), definitions of labels." },
+    { id: "fmt", label: "Output format", x: 600, y: 0, kind: "model", detail: "'Reply with JSON: {\"category\": ..., \"urgent\": true/false}'" },
+    { id: "ex", label: "Examples (few-shot)", x: 200, y: 120, kind: "data", detail: "2–5 input → output pairs covering tricky cases." },
+    { id: "think", label: "Room to reason", x: 400, y: 120, kind: "model", detail: "For multi-step problems, ask it to work step by step before the final answer." }
+  ]}
+  edges={[["role","task"],["task","ctx"],["ctx","fmt"],["task","ex","show, don't tell"],["ctx","think","let it reason"]]}
+/>
+
+<PromptLab />
+
+<CodeCell
+  title="Structured JSON output with validation and retry (local server + Ollama)"
+  runtime="server"
+  code={`import requests, json
+SYSTEM = ("You classify greenhouse support tickets. Reply ONLY with JSON: "
+          '{"category": "hardware|connectivity|plants|billing", "urgent": true|false, "summary": "<10 words"}')
+def pick_model(prefer=("llama3.2:1b", "qwen2.5:1.5b", "llama3.2:3b", "qwen2.5:7b"), embed=False):
+    """Use a preferred model if installed, otherwise the smallest suitable one."""
+    models = requests.get("http://127.0.0.1:11434/api/tags", timeout=5).json().get("models", [])
+    names = {m["name"]: m.get("size", 0) for m in models if ("embed" in m["name"]) == embed}
+    for p in prefer:
+        if p in names:
+            return p
+    if not names:
+        raise SystemExit("No suitable Ollama model installed. Run: ollama pull " + ("nomic-embed-text" if embed else "llama3.2:1b"))
+    return min(names, key=names.get)
+MODEL = pick_model()
+print("using model:", MODEL)
+def classify(ticket, model=MODEL, tries=3):
+    for attempt in range(tries):
+        r = requests.post("http://127.0.0.1:11434/api/chat", json={"model": model, "stream": False, "format": "json",
+              "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ticket}], "options": {"temperature": 0}})
+        try:
+            out = json.loads(r.json()["message"]["content"])
+            assert out["category"] in {"hardware", "connectivity", "plants", "billing"} and isinstance(out["urgent"], bool)
+            return out
+        except Exception as e:
+            print("invalid output, retrying:", e)
+    return None
+for t in ["Pump runs non-stop and the floor is flooding!", "Dashboard shows no data since yesterday", "Basil leaves turning yellow"]:
+    print(t, "->", classify(t))`}
+/>
+
+<Callout kind="tip" title="Prompting rules that hold up">
+
+- Be specific about the output format; use JSON mode / schemas when the code consumes the answer.
+- Put instructions first, long documents after, and the question again at the end.
+- Show examples of edge cases, not just easy ones.
+- Use temperature 0 for extraction and classification; higher for brainstorming.
+- Build a small test set and compare prompt versions on all of it (see the Evaluation lesson).
+
+</Callout>
+
+## Try it live: lint your prompt
+
+<PromptLinterLab />
+
+<BreakIt title="Prompt brittleness">
+
+In the workbench, change a single word in prompt A (e.g. "Classify" → "Tell me about"): the output format changes completely. Then test prompt B on a sarcastic review ("Great, it broke on day one. Love it."). Small models are sensitive to wording and examples; that's why you test on many inputs.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your code parses the model's answer and sometimes crashes. Best fix?"
+  options={["Increase the temperature", "Validate output and retry", "Use a much longer prompt", "Ignore the errors"]}
+  answer={1}
+  explain="Treat model output as untrusted input: constrain, validate, retry."
+/>
+
+<Quiz
+  id="q2"
+  question="Few-shot examples help most when…"
+  options={["The task is trivial", "They show the exact format", "They are all identical", "They contradict the instructions"]}
+  answer={1}
+  explain="Examples are the strongest signal for format and edge-case behaviour."
+/>
+
+<Innovate>
+
+Write a prompt that turns free-text greenhouse notes ("watered at 7, leaves droopy, 31°C") into a JSON log entry with fields time, action, observation, temperature. Test it on 10 messy notes you write yourself. Track how many come back valid and correct.
+
+</Innovate>

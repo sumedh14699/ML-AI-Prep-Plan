@@ -1,0 +1,94 @@
+---
+id: regularization-dl
+title: "Regularizing deep nets: dropout, weight decay, early stopping"
+track: "Track 2: Deep Learning"
+order: 7
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [init-normalization, bias-variance]
+objectives:
+  - Recognize overfitting in neural network loss curves
+  - Apply weight decay, dropout, early stopping and data augmentation
+  - Explain why huge networks can still generalize
+---
+
+## 1. Overfitting, live
+
+In the playground: choose **spiral** with noise 0.25, three hidden layers of 8, L2 = 0, and train. Watch train loss keep falling while **test loss turns upward**: that's the moment to stop. Then add L2 regularization and compare.
+
+<NNPlayground dataset="spiral" />
+
+<Diagram
+  title="The regularization toolbox"
+  height={230}
+  nodes={[
+    { id: "wd", label: "Weight decay (L2)", x: 0, y: 0, kind: "model", detail: "Penalize large weights → smoother functions. AdamW's decoupled weight decay is standard." },
+    { id: "do", label: "Dropout", x: 220, y: 0, kind: "model", detail: "Randomly zero activations during training (p ≈ 0.1–0.5). Prevents neurons relying on each other; like training an ensemble." },
+    { id: "es", label: "Early stopping", x: 440, y: 0, kind: "model", detail: "Keep the checkpoint with the best validation loss." },
+    { id: "aug", label: "Data augmentation", x: 0, y: 120, kind: "data", detail: "More varied data is the strongest regularizer (next track)." },
+    { id: "ls", label: "Label smoothing", x: 220, y: 120, kind: "loss", detail: "Train on 0.9/0.1 instead of 1/0 targets to prevent overconfidence." },
+    { id: "sm", label: "Smaller model / pretraining", x: 440, y: 120, kind: "model", detail: "Less capacity or a better starting point." }
+  ]}
+  edges={[["wd","do"],["do","es"],["aug","ls"],["ls","sm"],["wd","aug","combine"],["es","sm","combine"]]}
+/>
+
+<CodeCell
+  title="Dropout and weight decay on a small noisy dataset (local server)"
+  runtime="server"
+  code={`import torch, torch.nn as nn
+torch.manual_seed(0)
+def data(n):
+    X = torch.rand(n, 2) * 2 - 1
+    y = ((X ** 2).sum(1) < 0.5).float()
+    flip = torch.rand(n) < 0.1; y[flip] = 1 - y[flip]
+    return X, y
+Xtr, ytr = data(150); Xte, yte = data(2000)
+for name, p, wd in [("none", 0.0, 0.0), ("dropout 0.3", 0.3, 0.0), ("weight decay", 0.0, 1e-2), ("both", 0.3, 1e-2)]:
+    net = nn.Sequential(nn.Linear(2, 128), nn.ReLU(), nn.Dropout(p), nn.Linear(128, 128), nn.ReLU(), nn.Dropout(p), nn.Linear(128, 1))
+    opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=wd)
+    for _ in range(1500):
+        net.train(); loss = nn.functional.binary_cross_entropy_with_logits(net(Xtr).squeeze(), ytr)
+        opt.zero_grad(); loss.backward(); opt.step()
+    net.eval()
+    acc = lambda X, y: ((net(X).squeeze() > 0).float() == y).float().mean().item()
+    print(f"{name:14s} train acc {acc(Xtr, ytr):.3f}  test acc {acc(Xte, yte):.3f}")`}
+/>
+
+<Callout kind="deeper" title="Why do giant networks generalize at all?">
+
+Modern networks have far more parameters than training examples and can memorize random labels, yet they generalize on real data. Explanations include the implicit bias of SGD toward simple solutions, "double descent" (test error can fall again past the interpolation point), and the structure of real data. It's an active research area: a good reminder that the classical bias–variance picture is incomplete for deep learning.
+
+</Callout>
+
+## Try it live: overfitting and early stopping
+
+<EarlyStopLab />
+
+<BreakIt title="Forget model.eval()">
+
+Dropout must be switched off at prediction time (PyTorch: `net.eval()`). Remove the `net.eval()` line in the code: test predictions become random and accuracy drops. This bug is extremely common in real projects.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Train loss keeps falling but validation loss has been rising for 20 epochs. What do you do?"
+  options={["Keep training", "Restore the best checkpoint", "Increase the learning rate", "Delete the validation set"]}
+  answer={1}
+  explain="That's early stopping. The rising validation loss signals memorization."
+/>
+
+<Quiz
+  id="q2"
+  question="Dropout at inference time should be…"
+  options={["The same as training", "Turned off at test time", "Doubled", "Applied only to the output"]}
+  answer={1}
+  explain="Inverted dropout scales kept activations by 1/(1−p) during training, so no change is needed at inference."
+/>
+
+<Innovate>
+
+Monte Carlo dropout: keep dropout **on** at test time and predict 30 times. The spread of predictions estimates the model's uncertainty. Modify the code to print the standard deviation of predictions for a point near the class boundary vs one far away.
+
+</Innovate>

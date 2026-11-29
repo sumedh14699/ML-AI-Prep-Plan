@@ -1,0 +1,114 @@
+---
+id: diffusion
+title: Diffusion models
+track: "Track 2: Deep Learning"
+order: 16
+level: advanced
+tier: 1
+est_minutes: 45
+prereqs: [autoencoders, gans]
+objectives:
+  - Describe the forward (noising) and reverse (denoising) processes
+  - Explain why "predict the noise" is a simple, stable training objective
+  - Understand guidance, latent diffusion and how text-to-image works at a high level
+---
+
+## 1. Ruin it slowly, learn to repair it
+
+Diffusion adds a little Gaussian noise many times until data becomes pure noise. A network learns to undo **one small step** of that corruption. To generate, start from noise and apply the learned denoising step repeatedly.
+
+<DiffusionViz shape="moons" />
+
+<Diagram
+  title="Training and sampling"
+  height={240}
+  steps={[
+    { text: "Training: take a real sample x₀ and pick a random step t.", active: ["x0", "t"] },
+    { text: "Make a noisy version in one shot: x_t = √ᾱ_t·x₀ + √(1−ᾱ_t)·ε, with ε random noise.", active: ["t", "xt"] },
+    { text: "The network sees x_t and t and predicts ε. Loss = ‖ε − ε̂‖². A plain regression: stable and simple.", active: ["xt", "net", "loss"] },
+    { text: "Sampling: start with pure noise x_T.", active: ["noise"] },
+    { text: "Repeat T times: predict the noise, remove a bit of it, add a little fresh noise. The data shape emerges.", active: ["noise", "net", "sample"] }
+  ]}
+  nodes={[
+    { id: "x0", label: "Real x₀", x: 0, y: 0, kind: "data", detail: "Training image." },
+    { id: "t", label: "Random t", x: 0, y: 110, kind: "other", detail: "From 1 to T (e.g. 1000)." },
+    { id: "xt", label: "Noisy x_t", x: 180, y: 50, kind: "data", detail: "Closed-form noising." },
+    { id: "net", label: "Denoiser ε̂(x_t, t)", x: 380, y: 50, kind: "model", detail: "A U-Net or transformer (DiT)." },
+    { id: "loss", label: "MSE(ε, ε̂)", x: 580, y: 0, kind: "loss", detail: "Simple regression loss." },
+    { id: "noise", label: "Pure noise x_T", x: 180, y: 180, kind: "data", detail: "Start of generation." },
+    { id: "sample", label: "Generated x₀", x: 580, y: 130, kind: "app", detail: "After many denoising steps (or ~20–50 with fast samplers)." }
+  ]}
+  edges={[["x0", "xt"], ["t", "xt"], ["xt", "net"], ["net", "loss"], ["noise", "net"], ["net", "sample"]]}
+/>
+
+<CodeCell
+  title="Train a tiny denoiser on 2D data (NumPy MLP) and sample from it"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+def data(n):                                   # two moons
+    a = rng.uniform(0, np.pi, n); c = rng.integers(0, 2, n)
+    x = np.where(c, np.cos(a) - .5, .5 - np.cos(a)); y = np.where(c, np.sin(a) - .25, .25 - np.sin(a))
+    return np.c_[x, y] * 0.9 + rng.normal(0, .03, (n, 2))
+T = 40; betas = np.linspace(1e-4, 0.15, T); ab = np.cumprod(1 - betas)
+H = 128; W1 = rng.normal(0, .3, (3, H)); b1 = np.zeros(H); W2 = rng.normal(0, .3, (H, H)); b2 = np.zeros(H); W3 = rng.normal(0, .1, (H, 2))
+def net(x, t):
+    inp = np.c_[x, t / T]; h1 = np.maximum(0, inp @ W1 + b1); h2 = np.maximum(0, h1 @ W2 + b2)
+    return h2 @ W3, (inp, h1, h2)
+for it in range(3000):
+    x0 = data(256); t = rng.integers(0, T, 256); eps = rng.normal(size=x0.shape)
+    xt = np.sqrt(ab[t])[:, None] * x0 + np.sqrt(1 - ab[t])[:, None] * eps
+    pred, (inp, h1, h2) = net(xt, t); g = 2 * (pred - eps) / len(x0)
+    gW3 = h2.T @ g; d2 = (g @ W3.T) * (h2 > 0); gW2 = h1.T @ d2; d1 = (d2 @ W2.T) * (h1 > 0); gW1 = inp.T @ d1
+    for P_, G_ in ((W1, gW1), (W2, gW2), (W3, gW3)): P_ -= 0.02 * G_
+    b1 -= 0.02 * d1.sum(0); b2 -= 0.02 * d2.sum(0)
+    if it % 1000 == 0: print("iter", it, "loss", round(float(((pred - eps) ** 2).mean()), 4))
+x = rng.normal(size=(500, 2))
+for t in range(T - 1, -1, -1):                 # DDPM sampling
+    e, _ = net(x, np.full(500, t))
+    x = (x - betas[t] / np.sqrt(1 - ab[t]) * e) / np.sqrt(1 - betas[t])
+    if t > 0: x += np.sqrt(betas[t]) * rng.normal(size=x.shape)
+print("generated points: x range", x[:, 0].min().round(2), "to", x[:, 0].max().round(2), "; y range", x[:, 1].min().round(2), "to", x[:, 1].max().round(2))
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots(1, 2, figsize=(7, 3)); ax[0].scatter(*data(500).T, s=4); ax[0].set_title("real"); ax[1].scatter(*x.T, s=4, c="C1"); ax[1].set_title("generated")`}
+/>
+
+<Callout kind="note" title="How text-to-image models extend this">
+
+- **Latent diffusion** (Stable Diffusion): run diffusion in the small latent space of an autoencoder, not on pixels. Much cheaper.
+- **Conditioning**: the denoiser also receives a text embedding (via cross-attention), so it denoises toward images matching the prompt.
+- **Classifier-free guidance**: predict noise with and without the prompt, then push further in the direction of the difference. Higher guidance = more prompt-faithful, less diverse.
+- **Fast samplers** (DDIM, DPM-Solver) need 20–50 steps instead of 1000.
+
+</Callout>
+
+## Try it live: noise schedules
+
+<NoiseScheduleLab />
+
+<BreakIt title="Too few steps">
+
+In the code set `T = 5`. Each denoising step must now remove a lot of noise at once, and the samples become a blurry smear around the data. Then look at the reverse tab in the playground: the ideal denoiser reproduces training points exactly. Real models must sit between too-blurry and memorizing.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What does a typical diffusion network learn to predict?"
+  options={["The class label of the image", "The noise that was added", "The next pixel in raster order", "A real-versus-fake score"]}
+  answer={1}
+  explain="Predicting ε (or equivalently the clean image) at each noise level is a stable regression problem."
+/>
+
+<Quiz
+  id="q2"
+  question="Why is diffusion sampling slower than a GAN?"
+  options={["It uses bigger images", "Many sequential denoising passes", "It runs on CPUs only", "It needs the training data at sampling time"]}
+  answer={1}
+  explain="Distillation and better solvers cut this to a few steps, which is an active research area."
+/>
+
+<Innovate>
+
+Add **conditioning** to the NumPy denoiser: give it a third input "which moon" (0 or 1) during training (you know c when generating data). Then sample with the condition fixed to 0. Do you get only one moon? That's the essence of text-to-image, at toy scale.
+
+</Innovate>

@@ -1,0 +1,104 @@
+---
+id: ml-pipeline
+title: The ML pipeline, end to end
+track: "Track 1: Classical ML"
+order: 2
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [what-is-ml, pandas-plotting]
+objectives:
+  - Walk through every stage from problem to monitoring
+  - Split data into train, validation and test correctly
+  - Build a complete scikit-learn pipeline that avoids leakage
+---
+
+## 1. Every project follows the same loop
+
+<Diagram
+  title="The ML project loop"
+  height={280}
+  steps={[
+    { text: "Define the problem and the success metric. What decision will the prediction change? What error is acceptable?", active: ["prob"] },
+    { text: "Collect and label data. This usually takes most of the time.", active: ["prob", "data"] },
+    { text: "Split: train (fit the model), validation (choose settings), test (final, touched once).", active: ["data", "split"] },
+    { text: "Prepare features: clean, scale, encode. Fit these steps on training data only.", active: ["split", "feat"] },
+    { text: "Train candidate models, starting with a simple baseline.", active: ["feat", "train"] },
+    { text: "Evaluate on validation data; tune; repeat. Then score once on the test set.", active: ["train", "eval"] },
+    { text: "Deploy, then monitor: data drifts and performance decays, which sends you back to collecting data.", active: ["eval", "deploy", "data"] }
+  ]}
+  nodes={[
+    { id: "prob", label: "1. Problem + metric", x: 0, y: 0, kind: "app", detail: "E.g. 'flag 90% of failing pumps at most 1 false alarm a day'." },
+    { id: "data", label: "2. Data", x: 220, y: 0, kind: "data", detail: "Sources, labels, quality checks, documentation." },
+    { id: "split", label: "3. Split", x: 440, y: 0, kind: "data", detail: "Random for i.i.d. data; by time for forecasting; by group (user, patient, device) when rows are related." },
+    { id: "feat", label: "4. Features", x: 440, y: 120, kind: "data", detail: "Imputation, scaling, one-hot encoding, engineered features." },
+    { id: "train", label: "5. Train", x: 220, y: 120, kind: "model", detail: "Fit parameters by minimizing the loss on training data." },
+    { id: "eval", label: "6. Evaluate", x: 0, y: 120, kind: "loss", detail: "Metrics on held-out data, error analysis, fairness checks." },
+    { id: "deploy", label: "7. Deploy + monitor", x: 0, y: 240, kind: "app", detail: "Serve predictions, log inputs and outcomes, alert on drift." }
+  ]}
+  edges={[["prob", "data"], ["data", "split"], ["split", "feat"], ["feat", "train"], ["train", "eval"], ["eval", "deploy"], ["deploy", "data", "retrain"]]}
+/>
+
+## 2. Splitting, hands on
+
+Use the **split** tab to see random train/test assignment and check that the target is balanced in both parts.
+
+<DataLab initial="iris" />
+
+## 3. A leak-free pipeline in scikit-learn
+
+<CodeCell
+  title="Pipeline: scale + model, fitted on training data only"
+  code={`from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.dummy import DummyClassifier
+
+X, y = load_iris(return_X_y=True)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, random_state=0, stratify=y)
+
+baseline = DummyClassifier(strategy="most_frequent").fit(X_tr, y_tr)
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)).fit(X_tr, y_tr)
+
+print("baseline accuracy:", round(baseline.score(X_te, y_te), 3))
+print("model accuracy:   ", round(model.score(X_te, y_te), 3))
+print("scaler learned means from TRAIN only:", model[0].mean_.round(2))`}
+/>
+
+<Callout kind="tip" title="Why a pipeline?">
+If you scale using statistics from the whole dataset before splitting, information about the test set leaks into training. A Pipeline guarantees every preprocessing step is fitted only on the training fold, including during cross-validation.
+</Callout>
+
+## Try it live: target leakage
+
+<LeakageLab />
+
+<BreakIt title="Peek at the test set">
+
+Change the code to fit `StandardScaler` on all of `X` before splitting. The score may barely change on iris, but on real data (time series, small datasets, target encoding) this kind of leak can inflate results dramatically. Worse: tuning many settings while checking the test score each time quietly overfits to the test set. Keep a test set you look at once.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What is the validation set for?"
+  options={["Training the weights", "Choosing between models", "Reporting the final score", "Storing backups"]}
+  answer={1}
+  explain="Train fits weights; validation picks hyperparameters and models; the test set gives one final, unbiased estimate."
+/>
+
+<Quiz
+  id="q2"
+  question="You predict next month's sales. How should you split?"
+  options={["Random rows", "By time, past to future", "Alphabetically", "Test on the training data"]}
+  answer={1}
+  explain="Random splits let the model peek at the future. Time-based splits mimic real use."
+/>
+
+<Innovate>
+
+Swap `LogisticRegression` for `KNeighborsClassifier(n_neighbors=5)` inside the pipeline, then remove the scaler. Does accuracy change? kNN depends on distances, so feature scales matter a lot to it. Logistic regression is less sensitive. Write down why.
+
+</Innovate>

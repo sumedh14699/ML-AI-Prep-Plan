@@ -1,0 +1,128 @@
+---
+id: inference-tricks
+title: "Fast inference: KV cache, quantization, speculative decoding"
+track: "Track 2: Deep Learning"
+order: 21
+level: advanced
+tier: 1
+est_minutes: 40
+prereqs: [transformer]
+objectives:
+  - Explain why generation is memory-bandwidth bound
+  - Size the KV cache and model weights for a given model and context
+  - Understand quantization, batching and speculative decoding speed-ups
+---
+
+## 1. Generation is one token at a time
+
+Each new token needs a full forward pass. Without caching, step 500 would recompute attention keys and values for all 499 earlier tokens. The **KV cache** stores them, so each step only computes the new token's K and V.
+
+<Diagram
+  title="Prefill vs decode"
+  height={220}
+  steps={[
+    { text: "Prefill: the whole prompt is processed in parallel (fast, compute-bound). K and V for every prompt token go into the cache.", active: ["prompt", "prefill", "cache"] },
+    { text: "Decode step: only the newest token goes through the model; its query attends to all cached keys and values.", active: ["cache", "decode"] },
+    { text: "Append the new token's K, V to the cache. Repeat.", active: ["decode", "cache"] },
+    { text: "Each decode step must read all weights plus the cache from memory, so speed is limited by memory bandwidth, not arithmetic.", active: ["decode", "mem"] }
+  ]}
+  nodes={[
+    { id: "prompt", label: "Prompt tokens", x: 0, y: 60, kind: "data", detail: "e.g. 1,000 tokens." },
+    { id: "prefill", label: "Prefill pass", x: 170, y: 0, kind: "model", detail: "Parallel over the prompt. Determines time-to-first-token." },
+    { id: "cache", label: "KV cache", x: 360, y: 60, kind: "data", detail: "2 × layers × kv_heads × head_dim × tokens × bytes." },
+    { id: "decode", label: "Decode step", x: 170, y: 130, kind: "model", detail: "One token per pass. Determines tokens/second." },
+    { id: "mem", label: "Memory bandwidth", x: 540, y: 130, kind: "hw", detail: "GB/s of RAM or VRAM: the real bottleneck." }
+  ]}
+  edges={[["prompt", "prefill"], ["prefill", "cache"], ["cache", "decode"], ["decode", "cache", "append"], ["decode", "mem"]]}
+/>
+
+<FormulaLab
+  title="Will this model fit and how fast will it run on my machine?"
+  inputs={[
+    { id: "params", label: "Model size (billions of parameters)", min: 0.5, max: 70, value: 8, log: true },
+    { id: "bits", label: "Weight precision (bits)", options: [{ label: "16 (fp16/bf16)", value: 16 }, { label: "8 (int8)", value: 8 }, { label: "4 (Q4)", value: 4.5 }], value: 4.5 },
+    { id: "layers", label: "Layers", min: 16, max: 80, step: 1, value: 32 },
+    { id: "kvh", label: "KV heads (grouped-query attention)", min: 1, max: 64, step: 1, value: 8 },
+    { id: "hd", label: "Head dimension", min: 64, max: 128, step: 64, value: 128 },
+    { id: "ctx", label: "Context length (tokens)", min: 512, max: 131072, value: 8192, log: true },
+    { id: "bw", label: "Memory bandwidth (GB/s)", min: 20, max: 1000, value: 60, log: true }
+  ]}
+  compute={(v) => {
+    const weightsGB = (v.params * 1e9 * v.bits) / 8 / 1e9;
+    const kvGB = (2 * v.layers * v.kvh * v.hd * v.ctx * 2) / 1e9;
+    const tps = v.bw / (weightsGB + kvGB);
+    return {
+      outputs: [
+        { label: "Weights", value: weightsGB, unit: "GB" },
+        { label: "KV cache (fp16) at full context", value: kvGB, unit: "GB" },
+        { label: "Total memory", value: weightsGB + kvGB, unit: "GB", tone: weightsGB + kvGB > 14 ? "warn" : "ok" },
+        { label: "Rough upper bound on speed", value: tps, unit: "tokens/s" }
+      ],
+      bars: [{ label: "weights", value: weightsGB }, { label: "KV cache", value: kvGB, color: "var(--c-model)" }],
+      barsUnit: " GB",
+      note: "Speed ≈ bandwidth ÷ bytes read per token. A laptop with ~60 GB/s DDR5 runs a 4-bit 8B model at roughly 10–15 tokens/s. Estimates only: measure on your machine."
+    };
+  }}
+/>
+
+<Diagram
+  title="Speculative decoding"
+  height={190}
+  steps={[
+    { text: "A small, fast draft model guesses the next k tokens (e.g. 4).", active: ["draft"] },
+    { text: "The big model checks all k guesses in ONE parallel forward pass.", active: ["draft", "verify"] },
+    { text: "Accept the longest correct prefix; the big model supplies the next token itself. The output distribution is exactly the big model's, but several tokens come per big-model pass.", active: ["verify", "out"] }
+  ]}
+  nodes={[
+    { id: "draft", label: "Draft model (small)", x: 0, y: 60, kind: "model", detail: "e.g. 0.5B parameters." },
+    { id: "verify", label: "Target model verifies k tokens", x: 250, y: 60, kind: "model", detail: "One pass, parallel like prefill." },
+    { id: "out", label: "Accepted tokens", x: 520, y: 60, kind: "app", detail: "Speed-up depends on the acceptance rate." }
+  ]}
+  edges={[["draft", "verify"], ["verify", "out"]]}
+/>
+
+<FormulaLab
+  title="Speculative decoding speed-up"
+  inputs={[
+    { id: "a", label: "Acceptance rate per drafted token", min: 0.3, max: 0.95, step: 0.01, value: 0.75 },
+    { id: "k", label: "Tokens drafted per step (k)", min: 1, max: 8, step: 1, value: 4 },
+    { id: "c", label: "Draft cost relative to target", min: 0.01, max: 0.5, step: 0.01, value: 0.1 }
+  ]}
+  compute={(v) => {
+    const expTok = (1 - v.a ** (v.k + 1)) / (1 - v.a);
+    const cost = 1 + v.k * v.c;
+    return { outputs: [{ label: "Tokens per target pass", value: expTok }, { label: "Speed-up", value: expTok / cost, unit: "×", tone: expTok / cost > 1 ? "ok" : "bad" }], note: "Expected accepted tokens = (1 − aᵏ⁺¹)/(1 − a) (Leviathan et al., 2023)." };
+  }}
+/>
+
+## Try it live: the KV cache
+
+<KVCacheLab />
+
+<BreakIt title="Run out of memory at long context">
+
+In the first calculator, set an 8B model to 131k context with 32 KV heads (no grouped-query attention). The KV cache alone exceeds the weights. That's why modern models use grouped-query attention (few KV heads), and why long chats slow down and eventually fail on small machines.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why is token generation usually memory-bandwidth bound?"
+  options={["GPUs are slow at the arithmetic", "Each token reads all the weights", "Tokenization dominates the time", "The softmax is the costly part"]}
+  answer={1}
+  explain="That's why quantization (fewer bytes per weight) speeds up generation almost proportionally."
+/>
+
+<Quiz
+  id="q2"
+  question="Does speculative decoding change the model's output distribution?"
+  options={["Yes, it uses the small model's answers", "No, it matches the large model", "Only at temperature 0", "It makes outputs shorter"]}
+  answer={1}
+  explain="Rejected drafts are resampled from a corrected distribution, preserving exactness."
+/>
+
+<Innovate>
+
+Use the calculator to plan your own setup: which model size and quantization fits your laptop's RAM with 8k context while leaving 4 GB for the OS? Write it down; you'll use it in the Local chatbot lesson.
+
+</Innovate>

@@ -1,0 +1,93 @@
+---
+id: rag-evaluation
+title: Evaluating and improving RAG
+track: "Track 4: AI Applications"
+order: 4
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [rag, metrics]
+objectives:
+  - Build a small labelled evaluation set for retrieval
+  - Measure recall@k and MRR, then tune chunking and k
+  - Check answers for faithfulness (grounded in the retrieved text)
+---
+
+## 1. Measure the two halves separately
+
+<Diagram
+  title="What to measure in a RAG system"
+  height={220}
+  nodes={[
+    { id: "ret", label: "Retrieval quality", x: 0, y: 0, kind: "model", detail: "Did the right chunk come back? recall@k, MRR, nDCG." },
+    { id: "faith", label: "Faithfulness", x: 250, y: 0, kind: "loss", detail: "Is every claim in the answer supported by the retrieved text?" },
+    { id: "rel", label: "Answer correctness", x: 500, y: 0, kind: "loss", detail: "Does it answer the question correctly and completely?" },
+    { id: "set", label: "Eval set", x: 250, y: 120, kind: "data", detail: "20–100 questions with the expected source chunk and a reference answer. Include unanswerable questions." }
+  ]}
+  edges={[["set", "ret"], ["set", "faith"], ["set", "rel"]]}
+/>
+
+Open the **5 evaluate** tab. Then change chunk size, overlap and k in the other tabs and watch recall@k and MRR change.
+
+<RAGLab />
+
+<FormulaLab
+  title="What do recall@k and MRR mean? (one question)"
+  inputs={[{ id: "rank", label: "Rank where the correct chunk appears (0 = not found)", min: 0, max: 10, step: 1, value: 2 }, { id: "k", label: "k (chunks passed to the LLM)", min: 1, max: 10, step: 1, value: 3 }]}
+  compute={(v) => ({
+    outputs: [
+      { label: "recall@k", value: v.rank > 0 && v.rank <= v.k ? 1 : 0, digits: 0, tone: v.rank > 0 && v.rank <= v.k ? "ok" : "bad" },
+      { label: "reciprocal rank", value: v.rank > 0 ? 1 / v.rank : 0 }
+    ],
+    note: "Average these over all eval questions. recall@k: did the right chunk make it into the prompt? MRR rewards finding it near the top."
+  })}
+/>
+
+<CodeCell
+  title="Faithfulness check: are answer sentences supported by the context?"
+  code={`import re
+context = "The pump relay is on GPIO 26. Never run the pump for more than 20 seconds. The battery lasts about nine days."
+answers = {
+  "faithful": "The pump is driven by GPIO 26 and must not run longer than 20 seconds.",
+  "hallucinated": "The pump is on GPIO 26, runs at 12 volts, and can run for 2 minutes.",
+}
+words = lambda s: set(re.findall(r"[a-z0-9]+", s.lower())) - {"the", "and", "is", "a", "on", "for", "be", "must", "not", "can", "by"}
+ctx = words(context)
+for name, ans in answers.items():
+    for sent in re.split(r"(?<=[.!?])\\s+|, ", ans):
+        unsupported = words(sent) - ctx
+        print(f"{name:12s} | {sent!r:55s} unsupported words: {sorted(unsupported) or '-'}")
+print("A word-overlap check is crude; production systems ask an LLM judge or an NLI model per claim.")`}
+/>
+
+## Try it live: retrieval metrics
+
+<RecallAtKLab />
+
+<BreakIt title="Evaluate on the wrong questions">
+
+If your eval set only contains questions whose wording matches the documents, TF-IDF looks perfect. Add paraphrased questions ("How do I know the Wi-Fi credentials are wrong?") and recall drops. Also add unanswerable questions: a good system should refuse them, which retrieval metrics alone don't measure.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="recall@3 = 0.6 means…"
+  options={["60% of answers are correct", "Right chunk in top 3 for 60%", "The model is 60% confident", "3 chunks are 60% similar"]}
+  answer={1}
+  explain="40% of the time, the LLM never even sees the evidence."
+/>
+
+<Quiz
+  id="q2"
+  question="An answer is correct but contains a claim not found in the retrieved context. That's a failure of…"
+  options={["Retrieval", "Faithfulness", "Tokenization", "Nothing"]}
+  answer={1}
+  explain="Unsupported claims are risky: next time the model's memory may be wrong."
+/>
+
+<Innovate>
+
+Write 10 evaluation questions for your own document set, including 2 paraphrases and 2 unanswerable ones. Use them to choose between three chunk sizes and between TF-IDF and embeddings. Record the results in the ablation log.
+
+</Innovate>

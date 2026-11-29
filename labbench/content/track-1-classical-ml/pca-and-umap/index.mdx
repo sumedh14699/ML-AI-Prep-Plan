@@ -1,0 +1,93 @@
+---
+id: pca-and-umap
+title: Dimensionality reduction (PCA, t-SNE, UMAP)
+track: "Track 1: Classical ML"
+order: 14
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [linear-algebra, statistics]
+objectives:
+  - Find principal components as directions of maximum variance
+  - Use explained variance to decide how many components to keep
+  - Interpret t-SNE/UMAP plots without being fooled
+---
+
+## 1. Squash dimensions, keep the story
+
+High-dimensional data (hundreds of features, 784 pixels, 768-dim embeddings) is hard to see and slow to model. PCA rotates the axes to line up with the directions where data varies most, so you can keep the first few and drop the rest.
+
+<PCAViz />
+
+<Diagram
+  title="PCA recipe"
+  height={180}
+  steps={[
+    { text: "Centre the data (subtract each feature's mean), and usually standardize.", active: ["c"] },
+    { text: "Compute the covariance matrix: how each pair of features varies together.", active: ["c", "cov"] },
+    { text: "Its eigenvectors are the principal components; eigenvalues are the variance along each.", active: ["cov", "eig"] },
+    { text: "Project the data onto the top k components. Keep enough to explain, say, 95% of the variance.", active: ["eig", "proj"] }
+  ]}
+  nodes={[
+    { id: "c", label: "Centre / scale", x: 0, y: 60, kind: "data", detail: "PCA is sensitive to feature scale." },
+    { id: "cov", label: "Covariance", x: 170, y: 60, kind: "model", detail: "d × d matrix." },
+    { id: "eig", label: "Eigen-decomposition", x: 340, y: 60, kind: "model", detail: "In practice via SVD." },
+    { id: "proj", label: "Project to k dims", x: 530, y: 60, kind: "data", detail: "X_reduced = X · V_k" }
+  ]}
+  edges={[["c", "cov"], ["cov", "eig"], ["eig", "proj"]]}
+/>
+
+<CodeCell
+  title="Handwritten digits: 64 dimensions → 2"
+  code={`import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.manifold import TSNE
+X, y = load_digits(return_X_y=True)
+pca = PCA().fit(X)
+cum = np.cumsum(pca.explained_variance_ratio_)
+print("components needed for 90% variance:", int(np.searchsorted(cum, 0.90)) + 1, "of", X.shape[1])
+Z = PCA(2).fit_transform(X)
+T = TSNE(2, init="pca", perplexity=30, random_state=0).fit_transform(X[:800])
+fig, ax = plt.subplots(1, 2, figsize=(9, 3.4))
+ax[0].scatter(Z[:, 0], Z[:, 1], c=y, s=5, cmap="tab10"); ax[0].set_title("PCA (linear)")
+ax[1].scatter(T[:, 0], T[:, 1], c=y[:800], s=5, cmap="tab10"); ax[1].set_title("t-SNE (non-linear)")
+plt.tight_layout()`}
+/>
+
+<Callout kind="warn" title="Reading t-SNE / UMAP plots">
+They preserve **local neighbourhoods**, not global geometry. Cluster sizes and the distances *between* clusters are mostly meaningless, and results change with the perplexity / n_neighbors setting. Use them to explore, never as evidence on their own. (UMAP needs the umap-learn package, available in the local server.)
+</Callout>
+
+## Try it live: how many components
+
+<ExplainedVarianceLab />
+
+<BreakIt title="Forget to scale">
+
+In the code, multiply column 10 of X by 100 before PCA. The first component now just points along that one column: PCA chases raw variance, whatever the units. Standardize first unless features already share a unit (like pixels).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="PC1 explains 85% of variance in 2D data. Projecting onto PC1 alone keeps…"
+  options={["15% of the information", "85% of the variance", "Half the points", "All of it"]}
+  answer={1}
+  explain="The remaining 15% is the spread perpendicular to PC1: the grey lines in the playground."
+/>
+
+<Quiz
+  id="q2"
+  question="Two clusters are far apart in a t-SNE plot. You can conclude…"
+  options={["They are very different in the original space", "Little; those distances mislead", "They have different sizes", "PCA would show the same"]}
+  answer={1}
+  explain="t-SNE focuses on keeping near neighbours near; it distorts large distances."
+/>
+
+<Innovate>
+
+Use PCA as a **denoiser**: reconstruct digits from only 10 components (`pca.inverse_transform`) and plot original vs reconstructed. Then add noise to the images first. Low-rank reconstruction removes much of the noise. Autoencoders (Track 2) are the non-linear version of this idea.
+
+</Innovate>

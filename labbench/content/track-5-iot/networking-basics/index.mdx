@@ -1,0 +1,122 @@
+---
+id: networking-basics
+title: "Networking basics: packets, layers, IP and TCP"
+track: "Track 5: IoT"
+order: 15
+level: beginner
+tier: 1
+est_minutes: 40
+prereqs: [mcu-gpio]
+objectives:
+  - Explain how data is wrapped in layers (encapsulation)
+  - Understand IP addresses, ports, DNS and the TCP handshake
+  - Estimate protocol overhead for tiny sensor messages
+---
+
+## 1. A message inside envelopes inside envelopes
+
+<Diagram
+  title="Sending '23.5' from a sensor to a server"
+  height={300}
+  steps={[
+    { text: "Application: your code creates the payload, e.g. the JSON {\"t\": 23.5} (11 bytes).", active: ["app"] },
+    { text: "Transport (TCP or UDP): adds source/destination ports so the right program receives it. TCP also numbers bytes and retransmits losses (20-byte header).", active: ["app", "tcp"] },
+    { text: "Network (IP): adds source/destination IP addresses so routers can forward it across networks (20-byte header).", active: ["tcp", "ip"] },
+    { text: "Link (Wi-Fi/Ethernet): adds hardware (MAC) addresses for the next hop and a checksum, then radio waves or electrical signals carry the bits.", active: ["ip", "link", "phy"] },
+    { text: "At the receiver each layer removes its envelope and passes the rest up, until your server code gets the 11 bytes.", active: ["phy", "srv"] }
+  ]}
+  nodes={[
+    { id: "app", label: "Application: MQTT/HTTP + JSON", x: 0, y: 0, kind: "app", detail: "What you write." },
+    { id: "tcp", label: "Transport: TCP/UDP (ports)", x: 0, y: 70, kind: "net", detail: "Port 1883 = MQTT, 443 = HTTPS." },
+    { id: "ip", label: "Network: IP (addresses)", x: 0, y: 140, kind: "net", detail: "192.168.1.42 on your LAN." },
+    { id: "link", label: "Link: Wi-Fi / Ethernet (MAC)", x: 0, y: 210, kind: "net", detail: "" },
+    { id: "phy", label: "Physical: radio / cable", x: 300, y: 210, kind: "hw", detail: "2.4 GHz radio waves." },
+    { id: "srv", label: "Server program", x: 300, y: 0, kind: "app", detail: "Receives the payload." }
+  ]}
+  edges={[["app", "tcp"], ["tcp", "ip"], ["ip", "link"], ["link", "phy"], ["phy", "srv", "up the stack"]]}
+/>
+
+<Diagram
+  title="TCP three-way handshake (before any data)"
+  height={210}
+  steps={[
+    { text: "Client → server: SYN ('I'd like to talk, my sequence starts at x').", active: ["c", "syn"] },
+    { text: "Server → client: SYN-ACK ('OK, mine starts at y, I got x').", active: ["s", "synack"] },
+    { text: "Client → server: ACK. Now data can flow. That's one full round trip of latency before the first byte, plus more for TLS encryption.", active: ["c", "ack"] }
+  ]}
+  nodes={[
+    { id: "c", label: "Client (ESP32)", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "syn", label: "SYN", x: 220, y: 0, kind: "net", detail: "" },
+    { id: "synack", label: "SYN-ACK", x: 220, y: 60, kind: "net", detail: "" },
+    { id: "ack", label: "ACK", x: 220, y: 120, kind: "net", detail: "" },
+    { id: "s", label: "Server", x: 440, y: 60, kind: "hw", detail: "" }
+  ]}
+  edges={[["c", "syn"], ["syn", "s"], ["s", "synack"], ["synack", "c"], ["c", "ack"], ["ack", "s"]]}
+/>
+
+<FormulaLab
+  title="How much of each packet is actually your data?"
+  inputs={[
+    { id: "payload", label: "Payload size", min: 1, max: 1500, value: 11, log: true, unit: "bytes" },
+    { id: "proto", label: "Protocol", options: [{ label: "UDP/IP (28 B headers)", value: 28 }, { label: "TCP/IP (40 B)", value: 40 }, { label: "MQTT over TCP (~44 B)", value: 44 }, { label: "HTTP POST over TCP (~250 B)", value: 290 }], value: 44 },
+    { id: "link", label: "Wi-Fi link overhead", min: 0, max: 60, step: 1, value: 34, unit: "bytes" }
+  ]}
+  compute={(v) => {
+    const total = v.payload + v.proto + v.link;
+    return {
+      outputs: [
+        { label: "Bytes on air", value: total, digits: 0 },
+        { label: "Efficiency", value: (v.payload / total) * 100, unit: "%", tone: v.payload / total < 0.2 ? "warn" : "ok" }
+      ],
+      bars: [{ label: "your data", value: v.payload, color: "var(--c-model)" }, { label: "protocol headers", value: v.proto }, { label: "link layer", value: v.link, color: "var(--c-data)" }],
+      barsUnit: " B",
+      note: "For tiny sensor readings, headers dominate. That's why IoT favours compact protocols (MQTT, CoAP), batching several readings per message, and binary payloads."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Inspect addresses and DNS (local server; runs on your PC)"
+  runtime="server"
+  code={`import socket
+host = socket.gethostname()
+print("this computer:", host, socket.gethostbyname(host))
+for name in ["localhost", "example.com"]:
+    try:
+        print(f"DNS: {name} -> {socket.gethostbyname(name)}")
+    except OSError as e:
+        print(name, "lookup failed:", e)
+print("Private LAN ranges: 10.x.x.x, 172.16-31.x.x, 192.168.x.x (not reachable from the internet directly)")`}
+/>
+
+## Try it live: a lossy link
+
+<NetworkLab />
+
+<BreakIt title="Lost packets">
+
+UDP just sends; if a packet is lost, it's gone. TCP retransmits, but on a bad Wi-Fi link each retry adds delay and radio-on time (battery). In the overhead calculator, compare sending 60 readings as 60 MQTT messages vs one batched message of 60 × 6 bytes: the batch saves most of the bytes and radio time.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A port number identifies…"
+  options={["Which physical device it is", "Which program receives the data", "The Wi-Fi channel in use", "The cable it travels on"]}
+  answer={1}
+  explain="IP gets the packet to the machine; the port picks the program (1883 for MQTT, 443 for HTTPS)."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does the first HTTPS request from a device take noticeably longer than later ones?"
+  options={["The server is slow to respond", "TCP and TLS handshakes add round trips", "DNS is disabled", "Packets are larger"]}
+  answer={1}
+  explain="Persistent connections (as MQTT keeps) amortize handshake costs."
+/>
+
+<Innovate>
+
+Sketch the path of one reading from a sensor in your home to a cloud dashboard: device → Wi-Fi router (NAT) → ISP → internet → server. Mark where the data is encrypted and where it could be intercepted or lost.
+
+</Innovate>

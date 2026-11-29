@@ -1,0 +1,111 @@
+---
+id: numpy-broadcasting
+title: NumPy arrays and broadcasting
+track: "Track 0: Foundations"
+order: 2
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [python-basics]
+objectives:
+  - Create arrays and reason about their shape
+  - Use element-wise maths, aggregation along axes and boolean masks
+  - Predict the result of broadcasting and avoid silent shape bugs
+---
+
+## 1. An array is a grid of numbers with a shape
+
+Every dataset, image, batch of embeddings and neural-network weight matrix is an array. The most important property is its **shape**: a 28×28 grayscale image is `(28, 28)`; a batch of 32 colour images is `(32, 3, 224, 224)`.
+
+<Diagram
+  title="Shapes you will meet constantly"
+  height={210}
+  nodes={[
+    { id: "s", label: "Scalar  ()", x: 0, y: 60, kind: "data", detail: "A single number, e.g. a loss value." },
+    { id: "v", label: "Vector  (n,)", x: 160, y: 60, kind: "data", detail: "One row of features, or one embedding." },
+    { id: "m", label: "Matrix  (rows, cols)", x: 320, y: 60, kind: "data", detail: "A table: samples × features, or a weight matrix." },
+    { id: "t", label: "Tensor  (batch, C, H, W)", x: 520, y: 60, kind: "data", detail: "A batch of images: batch size, channels, height, width." }
+  ]}
+  edges={[["s", "v"], ["v", "m"], ["m", "t"]]}
+/>
+
+<CodeCell
+  title="Creating and inspecting arrays"
+  code={`import numpy as np
+
+x = np.array([[1, 2, 3],
+              [4, 5, 6]])
+print("shape:", x.shape, "dtype:", x.dtype)
+print("sum of everything:", x.sum())
+print("sum down each column (axis=0):", x.sum(axis=0))
+print("sum across each row (axis=1):", x.sum(axis=1))
+print("element-wise square:")
+print(x ** 2)
+print("values > 2:", x[x > 2])          # boolean mask
+print("second column:", x[:, 1])          # slicing`}
+/>
+
+## 2. Broadcasting: combining different shapes
+
+When shapes differ, NumPy stretches dimensions of size 1 to match, without copying memory. Explore the rule:
+
+<BroadcastViz />
+
+<CodeCell
+  title="Broadcasting in practice: standardizing features"
+  predict="What shape does (x - mean) have?"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+x = rng.normal(loc=[10, 200, 0.5], scale=[2, 50, 0.1], size=(5, 3))  # 5 samples, 3 features
+mean = x.mean(axis=0)      # shape (3,)
+std = x.std(axis=0)        # shape (3,)
+z = (x - mean) / std       # (5,3) - (3,) broadcasts per column
+print("mean shape:", mean.shape, "result shape:", z.shape)
+print(z.round(2))
+print("column means now:", z.mean(axis=0).round(6))`}
+/>
+
+## Try it live: will it broadcast?
+
+<BroadcastLab />
+
+<BreakIt title="The silent (n,) vs (n,1) bug">
+
+Run this and look at the shape of `err`:
+
+<CodeCell
+  title="A classic shape bug"
+  code={`import numpy as np
+y_true = np.array([1.0, 2.0, 3.0])          # shape (3,)
+y_pred = np.array([[1.1], [1.9], [3.2]])    # shape (3,1) - e.g. a model output
+err = y_pred - y_true
+print("err shape:", err.shape)              # (3,3) !!
+print("MSE (wrong):", (err ** 2).mean())
+print("MSE (right):", ((y_pred.ravel() - y_true) ** 2).mean())`}
+/>
+
+No error is raised, but the loss is wrong because every prediction was compared with every target. Always print shapes when something looks off.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="x has shape (100, 4). What is the shape of x.mean(axis=0)?"
+  options={["(100,)", "(4,)", "(100, 4)", "()"]}
+  answer={1}
+  explain="axis=0 collapses the first dimension (the 100 rows), leaving one mean per column: shape (4,)."
+/>
+
+<Quiz
+  id="q2"
+  question="Can arrays of shape (5, 3) and (5,) be added?"
+  options={["Yes, giving a result of shape (5, 3)", "No: 3 and 5 don't match", "Yes, giving a result of shape (5,)", "Only after writing an explicit loop"]}
+  answer={1}
+  explain="Broadcasting aligns trailing dimensions: 3 vs 5 don't match and neither is 1. Reshape the vector to (5, 1) to add it to each row."
+/>
+
+<Innovate>
+
+Write a function `minmax_scale(x)` that rescales each column of a 2D array to the range 0–1 using only broadcasting (no loops). Test it on the random data above and check that each column's min is 0 and max is 1.
+
+</Innovate>

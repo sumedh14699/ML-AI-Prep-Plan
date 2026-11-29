@@ -1,0 +1,105 @@
+---
+id: loss-functions
+title: Loss functions
+track: "Track 2: Deep Learning"
+order: 4
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [backpropagation]
+objectives:
+  - Match losses to tasks (regression, classification, ranking, robust fitting)
+  - Read a loss curve's shape and its gradient
+  - Design a custom loss for a real objective
+---
+
+## 1. The loss defines what "good" means
+
+The optimizer only ever sees the loss. Choose it badly and the model optimizes the wrong thing perfectly.
+
+<FunctionPlotLab
+  title="Regression losses vs error (prediction − target)"
+  fns={[
+    { name: "MSE (squared)", f: (e) => e * e },
+    { name: "MAE (absolute)", f: (e) => Math.abs(e) },
+    { name: "Huber", f: (e, p) => (Math.abs(e) <= p.d ? 0.5 * e * e : p.d * (Math.abs(e) - 0.5 * p.d)) },
+    { name: "log-cosh", f: (e) => Math.log(Math.cosh(e)) }
+  ]}
+  params={[{ id: "d", label: "Huber δ", min: 0.1, max: 3, step: 0.1, value: 1 }]}
+  domain={[-4, 4]}
+  yDomain={[0, 8]}
+  xLabel="error"
+  yLabel="loss"
+/>
+
+<FunctionPlotLab
+  title="Classification: cross-entropy vs predicted probability of the true class"
+  fns={[
+    { name: "cross-entropy −log p", f: (p) => -Math.log(Math.max(p, 1e-4)) },
+    { name: "focal loss (γ)", f: (p, q) => -((1 - p) ** q.g) * Math.log(Math.max(p, 1e-4)) },
+    { name: "squared error (1−p)²", f: (p) => (1 - p) ** 2 }
+  ]}
+  params={[{ id: "g", label: "focal γ", min: 0, max: 5, step: 0.5, value: 2 }]}
+  domain={[0.01, 1]}
+  yDomain={[0, 5]}
+  xLabel="probability given to the correct class"
+  yLabel="loss"
+/>
+
+<Diagram
+  title="Pick by task"
+  height={220}
+  nodes={[
+    { id: "r", label: "Regression", x: 0, y: 0, kind: "data", detail: "MSE (default), MAE/Huber (outliers), quantile/pinball loss (prediction intervals)." },
+    { id: "c", label: "Classification", x: 220, y: 0, kind: "data", detail: "Cross-entropy (default), weighted CE or focal loss for imbalance, label smoothing for overconfidence." },
+    { id: "rank", label: "Ranking / similarity", x: 440, y: 0, kind: "data", detail: "Contrastive, triplet, InfoNCE (embeddings, search)." },
+    { id: "gen", label: "Generation", x: 110, y: 120, kind: "data", detail: "Next-token cross-entropy (LLMs), noise-prediction MSE (diffusion), adversarial (GANs)." },
+    { id: "seg", label: "Segmentation", x: 330, y: 120, kind: "data", detail: "Dice / IoU losses handle tiny foreground regions." }
+  ]}
+  edges={[["r","c","a class instead of a number"],["c","rank","compare, don't classify"],["c","gen","per-token classes"],["gen","seg","per-pixel classes"]]}
+/>
+
+<CodeCell
+  title="Outliers: MSE vs MAE vs Huber fits"
+  code={`import numpy as np
+from sklearn.linear_model import LinearRegression, HuberRegressor, QuantileRegressor
+rng = np.random.default_rng(0)
+x = rng.uniform(0, 10, 60); y = 2 * x + 1 + rng.normal(0, 1, 60)
+y[:5] += 40                                   # five corrupted labels
+X = x[:, None]
+for name, m in [("MSE (OLS)", LinearRegression()), ("Huber", HuberRegressor()), ("MAE (median)", QuantileRegressor(quantile=0.5, alpha=0, solver="highs"))]:
+    m.fit(X, y)
+    print(f"{name:13s} slope {m.coef_[0]:.2f}  intercept {m.intercept_:.2f}   (truth 2.00, 1.00)")`}
+/>
+
+## Try it live: one dataset, four losses
+
+<LossFitLab />
+
+<BreakIt title="Optimize the wrong thing">
+
+Train a classifier for rare faults with plain cross-entropy: the easiest way to lower the loss is to predict "no fault" confidently for everything. Switch on focal loss (γ = 2) in the plot: easy, already-correct examples (p near 1) contribute almost nothing, so training focuses on the hard, rare ones.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your labels contain occasional huge data-entry errors. Which regression loss?"
+  options={["MSE", "Huber or MAE", "Cross-entropy", "No loss"]}
+  answer={1}
+  explain="Their gradients are bounded for large errors, so a few bad labels can't drag the fit."
+/>
+
+<Quiz
+  id="q2"
+  question="What does the slope of MSE do as the error grows?"
+  options={["Stays constant", "Grows linearly", "Shrinks", "Becomes zero"]}
+  answer={1}
+  explain="d(e²)/de = 2e. That's why MSE converges quickly but is sensitive to outliers."
+/>
+
+<Innovate>
+
+Write an **asymmetric** loss for demand forecasting where under-predicting (running out of stock) costs 3× more than over-predicting. Hint: the pinball (quantile) loss with quantile 0.75. Fit it with QuantileRegressor in the code cell and compare predictions to MSE's.
+
+</Innovate>

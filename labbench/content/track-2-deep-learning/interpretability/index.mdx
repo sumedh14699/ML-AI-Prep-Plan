@@ -1,0 +1,80 @@
+---
+id: interpretability
+title: Looking inside neural networks
+track: "Track 2: Deep Learning"
+order: 23
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [cnns, transformer]
+objectives:
+  - Compute and sanity-check saliency/attribution maps
+  - Use probing to test whether a representation encodes a concept
+  - Know the goals of mechanistic interpretability (features, circuits)
+---
+
+## 1. Which inputs mattered?
+
+<SaliencyLab />
+
+<Diagram
+  title="Interpretability toolbox"
+  height={230}
+  nodes={[
+    { id: "sal", label: "Attribution / saliency", x: 0, y: 0, kind: "model", detail: "Gradient × input, integrated gradients, Grad-CAM: which pixels or tokens pushed the output." },
+    { id: "probe", label: "Probing", x: 240, y: 0, kind: "model", detail: "Train a simple classifier on hidden activations to test if a concept (e.g. 'is plural') is linearly encoded." },
+    { id: "abl", label: "Ablation / patching", x: 480, y: 0, kind: "model", detail: "Zero or swap a neuron, head or layer and measure the effect: causal evidence." },
+    { id: "feat", label: "Feature visualization", x: 120, y: 120, kind: "model", detail: "Optimize an input to maximally activate a neuron." },
+    { id: "sae", label: "Sparse autoencoders", x: 380, y: 120, kind: "model", detail: "Decompose activations into many sparse, more interpretable 'features' (a main tool of mechanistic interpretability for LLMs)." }
+  ]}
+  edges={[["sal","probe","from input to inside"],["probe","abl","present, but used?"],["feat","sae","find features automatically"],["abl","sae"]]}
+/>
+
+<CodeCell
+  title="Probing: is 'digit parity' linearly readable from a network's hidden layer?"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+from sklearn.neural_network import MLPClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+X, y = load_digits(return_X_y=True); X = X / 16
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, random_state=0)
+net = MLPClassifier(hidden_layer_sizes=(32,), max_iter=1500, random_state=0).fit(X_tr, y_tr)
+hidden = lambda A: np.maximum(0, A @ net.coefs_[0] + net.intercepts_[0])   # layer-1 activations
+for name, target in [("digit is even", lambda d: d % 2 == 0), ("digit > 4", lambda d: d > 4), ("random label", lambda d: np.random.default_rng(0).random(len(d)) > 0.5)]:
+    probe = LogisticRegression(max_iter=2000).fit(hidden(X_tr), target(y_tr))
+    print(f"probe for '{name}': accuracy {probe.score(hidden(X_te), target(y_te)):.3f}")
+print("(a probe near 0.5 means the concept isn't linearly encoded; near 1.0 means it is)")`}
+/>
+
+## Try it live: occlusion
+
+<OcclusionLab />
+
+<BreakIt title="Sanity-check the explanation">
+
+A classic finding (Adebayo et al., 2018): some saliency methods produce nearly the same maps for a trained model and a model with **randomized** weights, so they mostly show edges in the input, not the model's reasoning. Test your attribution: randomize the weights (or delete the top-attributed pixels) and confirm the explanation and prediction actually change. In the playground, draw a horizontal bar inside a vertical image and see how the attribution map shifts.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A probe reaches 95% accuracy predicting a concept from hidden activations. This shows…"
+  options={["The model uses that concept to make decisions", "Present, not necessarily used", "The model is fair", "The probe is overfitting"]}
+  answer={1}
+  explain="Presence ≠ use. Causal methods (ablation, activation patching) test whether the model relies on it."
+/>
+
+<Quiz
+  id="q2"
+  question="Why is interpretability especially hard for LLMs?"
+  options={["They have no weights", "Neurons mix many concepts", "They use only linear layers", "Attention maps explain everything"]}
+  answer={1}
+  explain="Models pack more features than neurons, mixing them together; disentangling them is an active research area."
+/>
+
+<Innovate>
+
+Run an ablation on the MLP above: zero out one hidden neuron at a time and record the drop in test accuracy. Which neurons matter most? Visualize the top neuron's input weights as an 8×8 image (`net.coefs_[0][:, i].reshape(8, 8)`). Can you guess what it detects?
+
+</Innovate>

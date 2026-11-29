@@ -1,0 +1,132 @@
+---
+id: backpropagation
+title: Backpropagation, step by step
+track: "Track 2: Deep Learning"
+order: 3
+level: intermediate
+tier: 1
+est_minutes: 45
+prereqs: [mlp-and-activations, derivatives]
+objectives:
+  - Compute a forward and backward pass by hand on a tiny network
+  - Explain how the chain rule assigns blame to every weight
+  - Implement backprop with automatic differentiation in a few lines
+---
+
+## 1. Follow the numbers
+
+Below is a 2-2-1 network with sigmoid neurons (the classic textbook example). Step through the forward pass, the loss, and the backward pass. Then press **Apply update** a few times and watch the loss fall.
+
+<BackpropViz />
+
+<Diagram
+  title="Forward and backward passes"
+  height={200}
+  steps={[
+    { text: "Forward: compute and store every layer's output, from input to loss.", active: ["in", "h", "out", "loss"] },
+    { text: "Start backward with ∂L/∂output (how the loss changes with the prediction).", active: ["loss", "out"] },
+    { text: "At each layer: multiply the incoming gradient by the local derivative (activation slope) to get δ, the error signal.", active: ["out", "h"] },
+    { text: "Weight gradient = δ × the input that weight saw. Pass δ backwards through the weights to the previous layer.", active: ["h", "in"] },
+    { text: "Update all weights at once: w ← w − lr·∂L/∂w.", active: ["in", "h", "out"] }
+  ]}
+  nodes={[
+    { id: "in", label: "Input", x: 0, y: 60, kind: "data", detail: "x" },
+    { id: "h", label: "Hidden layer", x: 180, y: 60, kind: "model", detail: "h = σ(W₁x + b₁)" },
+    { id: "out", label: "Output", x: 360, y: 60, kind: "model", detail: "o = σ(W₂h + b₂)" },
+    { id: "loss", label: "Loss", x: 540, y: 60, kind: "loss", detail: "L = ½(t − o)²" }
+  ]}
+  edges={[["in", "h"], ["h", "out"], ["out", "loss"]]}
+/>
+
+## 2. Automatic differentiation in 40 lines
+
+Frameworks like PyTorch record every operation, then walk the graph backwards applying the chain rule. Here is a micro version (inspired by Andrej Karpathy's micrograd):
+
+<CodeCell
+  title="A tiny autograd engine"
+  code={`import math
+class Value:
+    def __init__(self, data, parents=(), op=""):
+        self.data, self.grad, self._parents, self._back, self.op = data, 0.0, parents, lambda: None, op
+    def __add__(self, o):
+        o = o if isinstance(o, Value) else Value(o)
+        out = Value(self.data + o.data, (self, o), "+")
+        def back(): self.grad += out.grad; o.grad += out.grad
+        out._back = back; return out
+    def __mul__(self, o):
+        o = o if isinstance(o, Value) else Value(o)
+        out = Value(self.data * o.data, (self, o), "*")
+        def back(): self.grad += o.data * out.grad; o.grad += self.data * out.grad
+        out._back = back; return out
+    def sigmoid(self):
+        s = 1 / (1 + math.exp(-self.data)); out = Value(s, (self,), "σ")
+        def back(): self.grad += s * (1 - s) * out.grad
+        out._back = back; return out
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if v not in seen:
+                seen.add(v); [visit(p) for p in v._parents]; order.append(v)
+        visit(self); self.grad = 1.0
+        for v in reversed(order): v._back()
+
+# the same 2-2-1 network as the visualization
+x1, x2 = Value(0.05), Value(0.10)
+w = [Value(v) for v in [0.15, 0.20, 0.25, 0.30, 0.40, 0.45]]
+h1 = (w[0] * x1 + w[1] * x2 + 0.35).sigmoid()
+h2 = (w[2] * x1 + w[3] * x2 + 0.35).sigmoid()
+o = (w[4] * h1 + w[5] * h2 + 0.60).sigmoid()
+err = o + (-0.01)
+loss = err * err * 0.5
+loss.backward()
+print("loss:", round(loss.data, 6))
+print("gradients:", [round(wi.grad, 6) for wi in w])`}
+/>
+
+Compare the gradients printed with the visualization's step 9 values. They match.
+
+<CodeCell
+  title="The same in PyTorch (local server)"
+  runtime="server"
+  code={`import torch
+x = torch.tensor([0.05, 0.10])
+W1 = torch.tensor([[0.15, 0.20], [0.25, 0.30]], requires_grad=True)
+W2 = torch.tensor([[0.40, 0.45]], requires_grad=True)
+h = torch.sigmoid(W1 @ x + 0.35)
+o = torch.sigmoid(W2 @ h + 0.60)
+loss = 0.5 * (0.01 - o) ** 2
+loss.backward()
+print(loss.item(), W1.grad, W2.grad)`}
+/>
+
+## Try it live: the chain rule and gradient checking
+
+<ChainRuleLab />
+
+<BreakIt title="Gradient checking catches bugs">
+
+Introduce a bug in the micro-engine: in `__mul__`, change `o.data * out.grad` to `self.data * out.grad`. The gradients are now wrong but the code runs fine. Detect it by comparing with a numerical gradient: nudge one weight by 1e-5, recompute the loss, and divide. Gradient checking is how framework authors test every operation.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why do we store activations during the forward pass?"
+  options={["They are only needed for plotting", "The backward pass needs them", "They speed up the forward pass", "They are the model's weights"]}
+  answer={1}
+  explain="∂L/∂w = δ × (input to that weight). That input is a stored activation. This is why training uses far more memory than inference."
+/>
+
+<Quiz
+  id="q2"
+  question="The cost of computing all gradients with backprop is roughly…"
+  options={["One forward pass per weight", "About 2–3 forward passes", "Exponential in depth", "Zero"]}
+  answer={1}
+  explain="Reverse-mode differentiation reuses intermediate results, which is what makes training billion-parameter models possible."
+/>
+
+<Innovate>
+
+Add a `relu` and a `__pow__` method to the micro-engine and train a tiny 2-4-1 network on XOR with it. You'll have built, from scratch, every concept PyTorch uses: a computation graph, local derivatives, topological ordering and gradient accumulation.
+
+</Innovate>

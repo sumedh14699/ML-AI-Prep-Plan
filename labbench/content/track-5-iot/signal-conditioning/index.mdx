@@ -1,0 +1,102 @@
+---
+id: signal-conditioning
+title: "Signal conditioning: filtering and calibration"
+track: "Track 5: IoT"
+order: 8
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [sensors]
+objectives:
+  - Smooth noisy readings with moving average, EMA and median filters
+  - Calibrate a sensor with offset and gain from reference points
+  - Trade smoothness against delay
+---
+
+## 1. Raw readings lie a little
+
+<SignalFilterLab tab="filter" />
+
+<Diagram
+  title="A typical sensor processing chain on a microcontroller"
+  height={200}
+  steps={[
+    { text: "Oversample: read the ADC several times quickly and average (cuts random noise by √n).", active: ["raw", "over"] },
+    { text: "Reject glitches: a median filter discards single spikes from loose wires or EMI.", active: ["over", "med"] },
+    { text: "Smooth: EMA (one line of code, one stored value) for slow-changing quantities.", active: ["med", "ema"] },
+    { text: "Calibrate: corrected = gain × reading + offset, from known reference points.", active: ["ema", "cal"] }
+  ]}
+  nodes={[
+    { id: "raw", label: "Raw ADC", x: 0, y: 60, kind: "data", detail: "" },
+    { id: "over", label: "Oversample", x: 160, y: 60, kind: "model", detail: "mean of 16 reads" },
+    { id: "med", label: "Median", x: 320, y: 60, kind: "model", detail: "window of 5" },
+    { id: "ema", label: "EMA", x: 480, y: 60, kind: "model", detail: "y = αx + (1−α)y" },
+    { id: "cal", label: "Calibrate", x: 640, y: 60, kind: "loss", detail: "two-point" }
+  ]}
+  edges={[["raw", "over"], ["over", "med"], ["med", "ema"], ["ema", "cal"]]}
+/>
+
+<CodeCell
+  title="Two-point calibration"
+  code={`import numpy as np
+# readings of your sensor at two known reference temperatures (ice water and boiling water at sea level)
+raw_low, true_low = 1.8, 0.0
+raw_high, true_high = 101.6, 100.0
+gain = (true_high - true_low) / (raw_high - raw_low)
+offset = true_low - gain * raw_low
+print(f"corrected = {gain:.4f} * raw + {offset:.3f}")
+for raw in [1.8, 25.3, 60.0, 101.6]:
+    print(f"raw {raw:6.1f} -> {gain * raw + offset:6.2f} °C")`}
+/>
+
+<MicroSim
+  title="EMA smoothing of a potentiometer on the board"
+  seconds={10}
+  parts={[{ type: "pot", pin: 34 }, { type: "led", pin: 2, color: "#34c759", label: "brightness" }]}
+  code={`from machine import Pin, ADC, PWM
+import time
+
+pot = ADC(Pin(34))
+led = PWM(Pin(2), freq=1000)
+alpha = 0.2
+smooth = pot.read_u16()
+
+while True:
+    raw = pot.read_u16()
+    smooth = alpha * raw + (1 - alpha) * smooth   # exponential moving average
+    led.duty_u16(int(smooth))
+    print("raw", raw, "smooth", int(smooth))
+    time.sleep(0.25)`}
+/>
+
+## Try it live: break the Nyquist limit
+
+<AliasLab />
+
+<BreakIt title="Over-smooth it">
+
+Set the moving-average window to 30 and EMA α to 0.02. The curves become beautifully smooth, and lag far behind real changes: an alarm based on them would fire late. In the simulator, tick "turn it slowly back and forth" and set `alpha = 0.02`: the LED trails the knob. Every filter trades noise for delay.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Occasional huge spikes from a loose connector. Best filter?"
+  options={["Moving average", "Median filter", "No filter", "Higher sample rate only"]}
+  answer={1}
+  explain="A median ignores outliers; an average smears them into nearby values."
+/>
+
+<Quiz
+  id="q2"
+  question="Averaging 16 independent noisy readings reduces random noise by about…"
+  options={["16×", "4× (√16)", "2×", "Not at all"]}
+  answer={1}
+  explain="Standard deviation of a mean falls as 1/√n."
+/>
+
+<Innovate>
+
+Implement a simple **Kalman filter** for a 1D sensor in the code cell (state = temperature, process noise q, measurement noise r). Compare it with EMA on a synthetic step change. When does the Kalman filter's adaptive gain help?
+
+</Innovate>

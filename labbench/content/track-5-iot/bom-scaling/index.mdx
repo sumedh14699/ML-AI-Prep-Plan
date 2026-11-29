@@ -1,0 +1,82 @@
+---
+id: bom-scaling
+title: "From prototype to product: BOM, cost and certification"
+track: "Track 5: IoT"
+order: 29
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [pcb-design]
+objectives:
+  - Build a bill of materials and see how cost changes with volume
+  - Know the steps from prototype to manufacturing
+  - Be aware of certification and lifecycle obligations
+---
+
+## 1. What does one unit really cost?
+
+<BOMLab />
+
+<Diagram
+  title="Prototype to product"
+  height={240}
+  steps={[
+    { text: "Proof of concept: dev boards and breadboards (this platform's labs).", active: ["poc"] },
+    { text: "Engineering prototype: custom PCB, real enclosure, measured power and range.", active: ["poc", "proto"] },
+    { text: "Design for manufacturing (DFM): available parts with second sources, assembly-friendly layout, test points.", active: ["proto", "dfm"] },
+    { text: "Certification: radio and safety testing (e.g. FCC in the US, CE/RED in Europe). Using pre-certified radio modules cuts this cost a lot.", active: ["dfm", "cert"] },
+    { text: "Pilot run (50–500 units), field test, fix issues, then mass production with factory testing of every unit.", active: ["cert", "pilot", "mass"] }
+  ]}
+  nodes={[
+    { id: "poc", label: "Proof of concept", x: 0, y: 60, kind: "app", detail: "" },
+    { id: "proto", label: "Prototype PCB", x: 170, y: 60, kind: "hw", detail: "" },
+    { id: "dfm", label: "DFM + sourcing", x: 340, y: 60, kind: "hw", detail: "Check part availability and lifecycle status." },
+    { id: "cert", label: "Certification", x: 510, y: 0, kind: "loss", detail: "Often the biggest one-off cost." },
+    { id: "pilot", label: "Pilot run", x: 510, y: 120, kind: "app", detail: "" },
+    { id: "mass", label: "Production + support", x: 680, y: 60, kind: "app", detail: "Firmware updates and security fixes for years." }
+  ]}
+  edges={[["poc", "proto"], ["proto", "dfm"], ["dfm", "cert"], ["cert", "pilot"], ["pilot", "mass"]]}
+/>
+
+<CodeCell
+  title="Break-even: when does a product pay back its one-off costs?"
+  code={`one_off = 800 + 6000 + 3000          # tooling + certification + enclosure mould (illustrative)
+unit_cost = 14.5                     # BOM + assembly at volume
+price = 39.0
+margin = price - unit_cost
+print(f"margin per unit USD {margin:.2f}; break-even after {one_off / margin:.0f} units")
+for units in [100, 500, 1000, 5000]:
+    print(f"{units:5d} units: profit USD {units * margin - one_off:>9,.0f}")`}
+/>
+
+## Try it live: cost versus volume
+
+<PriceBreakLab />
+
+<BreakIt title="The disappearing part">
+
+Your design uses a sensor that becomes "end of life" (no longer manufactured) six months after launch. Without a second source you must redesign the PCB, re-test and maybe re-certify. In the BOM lab, imagine the most expensive line doubling in price: how sensitive is your unit cost? Choose common, multi-sourced parts where you can.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why does cost per unit fall with volume?"
+  options={["The components get physically smaller", "Fixed costs are spread out", "Shipping becomes free", "Taxes drop with volume"]}
+  answer={1}
+  explain="The BOM lab's curve shows both effects."
+/>
+
+<Quiz
+  id="q2"
+  question="Why use a pre-certified Wi-Fi module (e.g. an ESP32 module) instead of a bare chip in a product?"
+  options={["It's always cheaper per unit", "The radio is already certified", "It has more GPIO pins", "It needs no antenna"]}
+  answer={1}
+  explain="You still need testing for your full product, but much less, and the antenna design is solved."
+/>
+
+<Innovate>
+
+Turn your plant monitor into a product plan: BOM at 1/100/1000 units, target retail price, one-off costs, break-even volume, and the three biggest risks (part supply, certification, support burden).
+
+</Innovate>

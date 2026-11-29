@@ -1,0 +1,89 @@
+---
+id: digital-logic-adc-pwm
+title: "Digital logic, ADC and PWM"
+track: "Track 5: IoT"
+order: 6
+level: beginner
+tier: 1
+est_minutes: 50
+prereqs: [components]
+objectives:
+  - Build logic functions and an adder from gates
+  - Explain sampling rate, resolution and aliasing in analog-to-digital conversion
+  - Use PWM to control brightness, speed and servo angle
+---
+
+## 1. Computing with on and off
+
+<LogicGateLab />
+
+## 2. Turning voltages into numbers (ADC)
+
+The real world is analog. A microcontroller's ADC samples a voltage at fixed intervals and rounds it to one of 2ⁿ levels.
+
+<ADCLab />
+
+<Diagram
+  title="Two independent choices in every ADC reading"
+  height={190}
+  nodes={[
+    { id: "fs", label: "Sample rate (how often)", x: 0, y: 60, kind: "data", detail: "Must be more than twice the fastest frequency in the signal (Nyquist), or you get aliasing. Filter high frequencies out first." },
+    { id: "bits", label: "Resolution (how finely)", x: 300, y: 60, kind: "data", detail: "n bits = 2ⁿ levels. 12-bit over 3.3 V ≈ 0.8 mV steps. Noise often limits you before bits do." },
+    { id: "ref", label: "Reference voltage", x: 600, y: 60, kind: "hw", detail: "The full-scale range. Readings are only as accurate as the reference." }
+  ]}
+  edges={[["fs","bits","trade off with"],["bits","ref","step = Vref / 2^bits"]]}
+/>
+
+## 3. Faking analog outputs (PWM)
+
+Most microcontrollers can't output a true in-between voltage, but they can switch a pin on and off thousands of times per second. The **average** is what LEDs (via your eye), motors (via inertia) and filters respond to.
+
+<PWMLab />
+
+<CodeCell
+  title="ADC readings to physical units, and PWM duty values (Python)"
+  code={`VREF, BITS = 3.3, 12
+for raw in [0, 1024, 2048, 4095]:
+    print(f"raw {raw:4d} -> {raw / (2**BITS - 1) * VREF:.3f} V")
+# MicroPython's PWM.duty_u16 takes 0..65535
+for pct in [0, 10, 50, 100]:
+    print(f"{pct:3d}% duty -> duty_u16 = {round(pct / 100 * 65535)}")
+# servo: 50 Hz (20 ms period), 0.5 ms = 0°, 2.5 ms = 180°
+for angle in [0, 90, 180]:
+    pulse_ms = 0.5 + angle / 180 * 2.0
+    print(f"servo {angle:3d}° -> pulse {pulse_ms:.2f} ms -> duty_u16 {round(pulse_ms / 20 * 65535)}")`}
+/>
+
+## Try it live: bits and duty cycles
+
+<ADCPWMLab />
+
+<BreakIt title="Alias and flicker">
+
+1. In the ADC lab set the signal to 9 Hz and the sample rate to 10 Hz: the samples trace a slow 1 Hz wave that doesn't exist. Every sampled system (audio, vibration sensors, cameras filming wheels) can be fooled like this.
+2. In the PWM lab set the frequency below 60 Hz: the LED visibly flickers.
+3. Set ADC resolution to 2 bits: a smooth temperature curve becomes a staircase of 4 values.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A 10-bit ADC with a 3.3 V reference reads 512. The voltage is about…"
+  options={["0.5 V", "1.65 V", "3.3 V", "512 V"]}
+  answer={1}
+  explain="512 / 1023 × 3.3 ≈ 1.65 V."
+/>
+
+<Quiz
+  id="q2"
+  question="A vibration contains 400 Hz components. Minimum sample rate to capture it?"
+  options={["200 Hz", "More than 800 Hz (in practice 2–5 kHz)", "400 Hz", "50 Hz"]}
+  answer={1}
+  explain="Nyquist: more than twice the highest frequency. Real designs add margin and an anti-aliasing filter."
+/>
+
+<Innovate>
+
+In the 4-bit adder, find inputs that overflow (result above 15). How would you detect overflow in hardware? Then think about how the same carry idea lets an ESP32 add 32-bit numbers in one clock cycle.
+
+</Innovate>

@@ -1,0 +1,126 @@
+---
+id: reinforcement-learning
+title: "Reinforcement learning: from bandits to PPO"
+track: "Track 2: Deep Learning"
+order: 18
+level: advanced
+tier: 1
+est_minutes: 50
+prereqs: [probability, mlp-and-activations]
+objectives:
+  - Describe the agent–environment loop, rewards, returns and discounting
+  - Balance exploration and exploitation (bandits)
+  - Train a Q-learning agent and understand how policy gradients and PPO extend it
+---
+
+## 1. Learning by trial and error
+
+No labels: an agent acts, the environment responds with a new state and a reward, and the agent learns which actions lead to high total reward over time.
+
+<Diagram
+  title="The RL loop"
+  height={200}
+  steps={[
+    { text: "The agent observes state s (position in a maze, sensor readings, game screen).", active: ["env", "agent"] },
+    { text: "It picks action a according to its policy π(a | s).", active: ["agent", "act"] },
+    { text: "The environment returns reward r and the next state s′.", active: ["act", "env", "rew"] },
+    { text: "The agent updates its policy or value estimates to collect more total discounted reward: r₁ + γr₂ + γ²r₃ + …", active: ["rew", "agent"] }
+  ]}
+  nodes={[
+    { id: "agent", label: "Agent (policy π)", x: 0, y: 60, kind: "model", detail: "A table or a neural network." },
+    { id: "act", label: "Action a", x: 250, y: 0, kind: "app", detail: "Move, buy, adjust valve…" },
+    { id: "env", label: "Environment", x: 500, y: 60, kind: "hw", detail: "A game, simulator or the real world." },
+    { id: "rew", label: "Reward r, state s′", x: 250, y: 130, kind: "loss", detail: "Feedback signal; often delayed and sparse." }
+  ]}
+  edges={[["agent", "act"], ["act", "env"], ["env", "rew"], ["rew", "agent"]]}
+/>
+
+## 2. Explore or exploit?
+
+<BanditLab />
+
+## 3. Values that look ahead: Q-learning
+
+<GridWorldLab />
+
+<CodeCell
+  title="Q-learning on a 1D corridor, printed step by step"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+N, goal = 6, 5                      # states 0..5, reward at the right end
+Q = np.zeros((N, 2))                # actions: 0 = left, 1 = right
+alpha, gamma, eps = 0.5, 0.9, 0.2
+for episode in range(60):
+    s = 0
+    while s != goal:
+        a = rng.integers(2) if rng.random() < eps else int(Q[s].argmax())
+        s2 = max(0, s - 1) if a == 0 else min(N - 1, s + 1)
+        r = 1.0 if s2 == goal else -0.01
+        Q[s, a] += alpha * (r + gamma * Q[s2].max() * (s2 != goal) - Q[s, a])
+        s = s2
+print("Q[state] = [left, right]")
+for s in range(N): print(s, Q[s].round(3), "->", "RIGHT" if Q[s].argmax() else "left")
+print("note how values decay by γ with distance from the goal: credit assignment over time")`}
+/>
+
+<Diagram
+  title="Beyond tables: the deep RL family"
+  height={210}
+  nodes={[
+    { id: "dqn", label: "DQN", x: 0, y: 0, kind: "model", detail: "Q-learning with a neural network for Q(s,a), replay buffer and target network. Atari games (2015)." },
+    { id: "pg", label: "Policy gradient (REINFORCE)", x: 230, y: 0, kind: "model", detail: "Directly adjust the policy: increase log-probability of actions in proportion to the return they led to." },
+    { id: "ac", label: "Actor-critic", x: 460, y: 0, kind: "model", detail: "A critic estimates values to reduce the variance of policy gradients." },
+    { id: "ppo", label: "PPO", x: 230, y: 120, kind: "model", detail: "Actor-critic with a clipped objective so each update can't change the policy too much. Robust default; used in RLHF for LLMs." }
+  ]}
+  edges={[["pg", "ac"], ["ac", "ppo"]]}
+/>
+
+<CodeCell
+  title="PPO on CartPole with stable-baselines3 (local server)"
+  runtime="server"
+  code={`import gymnasium as gym
+from stable_baselines3 import PPO
+env = gym.make("CartPole-v1")
+model = PPO("MlpPolicy", env, verbose=0, seed=0)
+model.learn(total_timesteps=30_000)
+obs, _ = env.reset(seed=1); total = 0
+for _ in range(500):
+    action, _ = model.predict(obs, deterministic=True)
+    obs, r, term, trunc, _ = env.step(action); total += r
+    if term or trunc: break
+print("episode reward after training:", total, "(max 500)")`}
+/>
+
+## Try it live: the discount factor
+
+<DiscountLab />
+
+<BreakIt title="Reward hacking and no exploration">
+
+1. In the grid world set ε = 0 and reset: the agent may lock into a poor path forever because it never tries alternatives.
+2. Set γ = 0: the agent only cares about the immediate reward (−0.1 per step), so it can't see the distant goal.
+3. Think about a cleaning robot rewarded for "no visible dirt": it learns to cover its camera. Agents optimize the reward you wrote, not the one you meant.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The discount factor γ = 0.99 means…"
+  options={["The agent ignores the future entirely", "The future still matters a lot", "All rewards are doubled", "Exploration happens 99% of the time"]}
+  answer={1}
+  explain="A reward k steps away is weighted by γᵏ. Higher γ = more far-sighted, but slower and noisier learning."
+/>
+
+<Quiz
+  id="q2"
+  question="When should you NOT use reinforcement learning?"
+  options={["When there are delayed rewards", "When labels are available", "In games", "In robotics"]}
+  answer={1}
+  explain="RL is powerful but sample-hungry and unstable. Use it when you genuinely only have a reward signal and a way to try things (ideally in simulation)."
+/>
+
+<Innovate>
+
+Design an RL formulation for an IoT problem, e.g. a thermostat: what is the state (temperatures, time, price of electricity), the action (heat on/off, setpoint), and the reward (comfort minus cost)? What could go wrong (reward hacking)? How would you train safely before touching a real building?
+
+</Innovate>

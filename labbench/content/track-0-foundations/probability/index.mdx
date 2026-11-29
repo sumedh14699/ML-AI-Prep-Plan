@@ -1,0 +1,106 @@
+---
+id: probability
+title: Probability and distributions
+track: "Track 0: Foundations"
+order: 5
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [python-basics]
+objectives:
+  - Describe uncertainty with probability distributions
+  - Sample from common distributions and see the law of large numbers
+  - Explain the central limit theorem and conditional probability (Bayes)
+---
+
+## 1. Models speak in probabilities
+
+A classifier doesn't say "cat", it says "cat with probability 0.93". A language model picks each word from a probability distribution. Probability is the language of uncertainty.
+
+<Diagram
+  title="Where probability shows up in ML"
+  height={210}
+  nodes={[
+    { id: "d", label: "Data is noisy", x: 0, y: 0, kind: "data", detail: "Measurements vary; labels contain mistakes. We model data as samples from a distribution." },
+    { id: "m", label: "Model outputs probabilities", x: 230, y: 0, kind: "model", detail: "Softmax/sigmoid outputs: P(class | input)." },
+    { id: "l", label: "Loss = surprise", x: 460, y: 0, kind: "loss", detail: "Cross-entropy is −log P(correct answer): low probability on the truth means high loss." },
+    { id: "s", label: "Sampling", x: 230, y: 120, kind: "model", detail: "Generative models (LLMs, diffusion) create outputs by sampling from learned distributions." }
+  ]}
+  edges={[["d", "m"], ["m", "l"], ["m", "s"]]}
+/>
+
+## 2. Sample and see
+
+<ProbabilityLab />
+
+## 3. Conditional probability and Bayes
+
+A sensor says "fault". How likely is a real fault? That depends on how rare faults are.
+
+<FormulaLab
+  title="Bayes' rule: a positive alarm, how worried should you be?"
+  inputs={[
+    { id: "prior", label: "Real faults (base rate)", min: 0.001, max: 0.5, value: 0.01, log: true },
+    { id: "sens", label: "Detector catches a real fault (sensitivity)", min: 0.5, max: 1, step: 0.01, value: 0.95 },
+    { id: "fpr", label: "False alarm rate on healthy machines", min: 0.001, max: 0.3, value: 0.05, log: true }
+  ]}
+  compute={(v) => {
+    const pAlarm = v.sens * v.prior + v.fpr * (1 - v.prior);
+    const post = (v.sens * v.prior) / pAlarm;
+    return {
+      outputs: [
+        { label: "P(alarm)", value: pAlarm * 100, unit: "%" },
+        { label: "P(real fault | alarm)", value: post * 100, unit: "%", tone: post < 0.5 ? "warn" : "ok" }
+      ],
+      bars: [
+        { label: "true alarms per 10,000", value: v.sens * v.prior * 10000, color: "var(--c-model)" },
+        { label: "false alarms per 10,000", value: v.fpr * (1 - v.prior) * 10000, color: "var(--c-data)" }
+      ],
+      note: "P(fault | alarm) = P(alarm | fault)·P(fault) / P(alarm). With rare faults, most alarms are false even for a good detector."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Simulate it to check the formula"
+  code={`import numpy as np
+rng = np.random.default_rng(1)
+n = 1_000_000
+fault = rng.random(n) < 0.01
+alarm = np.where(fault, rng.random(n) < 0.95, rng.random(n) < 0.05)
+print("P(fault | alarm) simulated:", round(fault[alarm].mean(), 4))
+print("formula:", round(0.95*0.01 / (0.95*0.01 + 0.05*0.99), 4))`}
+/>
+
+## Try it live: base rates and false alarms
+
+<BayesLab />
+
+<BreakIt title="Trust tiny samples">
+
+1. In the distributions tab set Samples to 10 and press the slider back and forth. The histogram looks nothing like the true shape. Small samples can mislead badly.
+2. In the Bayes calculator make faults very rare (0.1%). Even a 99%-accurate detector raises mostly false alarms. This is why anomaly detectors and medical screens need careful thresholds.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The central limit theorem says that averages of many samples…"
+  options={["Always equal zero", "Are roughly bell-shaped", "Are uniform", "Have bigger spread than the samples"]}
+  answer={1}
+  explain="Means of n samples become bell-shaped with spread σ/√n. This is why averaged metrics are stable and why confidence intervals work."
+/>
+
+<Quiz
+  id="q2"
+  question="1% of machines are faulty; a test is 95% sensitive with 5% false alarms. An alarm rings. Probability of a real fault?"
+  options={["95%", "About 16%", "5%", "50%"]}
+  answer={1}
+  explain="0.95·0.01 / (0.95·0.01 + 0.05·0.99) ≈ 0.16. Base rates dominate when events are rare."
+/>
+
+<Innovate>
+
+Modify the simulation so a machine is flagged only if **two independent** tests both alarm. How much does P(fault | both alarms) rise? This is the idea behind combining weak detectors into a strong one.
+
+</Innovate>

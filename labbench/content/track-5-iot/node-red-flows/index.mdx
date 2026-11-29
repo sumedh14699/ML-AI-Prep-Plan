@@ -1,0 +1,91 @@
+---
+id: node-red-flows
+title: "Flow-based IoT logic with Node-RED"
+track: "Track 5: IoT"
+order: 21
+level: beginner
+tier: 2
+est_minutes: 30
+prereqs: [mqtt]
+objectives:
+  - Wire IoT logic visually as message flows
+  - Transform, route and act on messages
+  - Know when visual flows are great and when to write code
+---
+
+## 1. Messages flowing through nodes
+
+<FlowSim />
+
+<Diagram
+  title="A typical Node-RED flow for the greenhouse"
+  height={230}
+  steps={[
+    { text: "MQTT-in node subscribes to greenhouse/+/telemetry.", active: ["in"] },
+    { text: "JSON node parses the payload; a function node converts units and adds a timestamp.", active: ["in", "fn"] },
+    { text: "Switch node routes by value: soil below 30% → watering branch; otherwise → storage.", active: ["fn", "sw"] },
+    { text: "The watering branch publishes a pump command (with a rate limiter so it can't fire repeatedly).", active: ["sw", "rate", "out"] },
+    { text: "Every reading also goes to the database and the dashboard.", active: ["sw", "db"] }
+  ]}
+  nodes={[
+    { id: "in", label: "mqtt in", x: 0, y: 80, kind: "net", detail: "" },
+    { id: "fn", label: "json + function", x: 170, y: 80, kind: "model", detail: "msg.payload.soil_pct = …" },
+    { id: "sw", label: "switch", x: 340, y: 80, kind: "model", detail: "soil < 30?" },
+    { id: "rate", label: "rate limit", x: 510, y: 0, kind: "model", detail: "max 1 msg / 10 min" },
+    { id: "out", label: "mqtt out: pump", x: 680, y: 0, kind: "net", detail: "greenhouse/zone1/cmd" },
+    { id: "db", label: "database + dashboard", x: 510, y: 160, kind: "data", detail: "" }
+  ]}
+  edges={[["in", "fn"], ["fn", "sw"], ["sw", "rate", "dry"], ["rate", "out"], ["sw", "db", "always"]]}
+/>
+
+<CodeCell
+  title="The same flow as plain Python functions (to see what each node does)"
+  code={`import json, time
+last_cmd = {"t": -1e9}
+def parse(raw):             return json.loads(raw)
+def convert(msg):           msg["soil_pct"] = round((3200 - msg["soil_raw"]) / 18, 1); return msg
+def route(msg):             return "dry" if msg["soil_pct"] < 30 else "ok"
+def rate_limit(now, gap=600):
+    if now - last_cmd["t"] >= gap: last_cmd["t"] = now; return True
+    return False
+for t, raw in enumerate(['{"soil_raw": 2900}', '{"soil_raw": 2800}', '{"soil_raw": 2850}', '{"soil_raw": 1900}']):
+    m = convert(parse(raw)); branch = route(m)
+    action = "PUMP ON" if branch == "dry" and rate_limit(t * 300) else "-"
+    print(f"t={t*5}min soil={m['soil_pct']}% -> {branch:3s} {action}   (stored)")`}
+/>
+
+<Callout kind="tip" title="Try the real thing">
+Install Node.js, then `npm install -g node-red` and run `node-red`; open http://127.0.0.1:1880. Add the `node-red-dashboard` palette for gauges and charts. Point the MQTT nodes at your local Mosquitto broker. A ready-made flow file is in `labs/node-red/greenhouse-flow.json`.
+</Callout>
+
+## Try it live: switch-node routing
+
+<FlowRoutingLab />
+
+<BreakIt title="Remove the rate limiter">
+
+In the Python version, make `rate_limit` always return True: the pump command fires on every dry reading (every 5 minutes), flooding the plant. In visual tools it's easy to forget such guards because flows "look" complete. Always add rate limits, timeouts and sanity checks before actuator outputs.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What travels between Node-RED nodes?"
+  options={["Electricity along wires", "A message object with a payload", "Whole files", "Operating-system threads"]}
+  answer={1}
+  explain="Each node receives msg, does one job, and passes msg on."
+/>
+
+<Quiz
+  id="q2"
+  question="When should you switch from a visual flow to code?"
+  options={["Never; flows always suffice", "When logic grows complex or must run on the MCU", "Always, immediately", "Only when building dashboards"]}
+  answer={1}
+  explain="Flows are great for glue and prototypes; complex logic is easier to test and version as code."
+/>
+
+<Innovate>
+
+Extend the flow with a second branch: if temperature is above 32 °C for three readings in a row, send a phone notification (in Node-RED: a Telegram or email node). Implement the "three in a row" logic in the Python version first.
+
+</Innovate>

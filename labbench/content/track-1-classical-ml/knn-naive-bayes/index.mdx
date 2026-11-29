@@ -1,0 +1,100 @@
+---
+id: knn-naive-bayes
+title: k-nearest neighbours and naive Bayes
+track: "Track 1: Classical ML"
+order: 12
+level: beginner
+tier: 1
+est_minutes: 30
+prereqs: [logistic-regression]
+objectives:
+  - Classify by looking at neighbours, and choose k
+  - Understand the curse of dimensionality
+  - Build a naive Bayes text classifier and know its "naive" assumption
+---
+
+## 1. kNN: you are who your neighbours are
+
+kNN stores the training data. To predict, it finds the k closest points and lets them vote. No training, slow prediction.
+
+<ClassifierLab dataset="moons" model="knn" models={["knn"]} />
+
+Set **Click canvas to: query** and click anywhere: lines connect the query to its k neighbours. Try k = 1 (jagged, overfits) and k = 51 (too smooth, underfits).
+
+<Diagram
+  title="kNN prediction"
+  height={180}
+  nodes={[
+    { id: "q", label: "New point", x: 0, y: 60, kind: "data", detail: "Features scaled the same way as training data." },
+    { id: "d", label: "Distances to all training points", x: 180, y: 60, kind: "model", detail: "Euclidean usually. With millions of rows, use approximate nearest-neighbour indexes (the same tech as vector databases)." },
+    { id: "v", label: "Vote of the k nearest", x: 420, y: 60, kind: "loss", detail: "Majority class, or average for regression. Optionally weight by 1/distance." }
+  ]}
+  edges={[["q", "d"], ["d", "v"]]}
+/>
+
+<CodeCell
+  title="The curse of dimensionality"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+for d in [2, 10, 100, 1000]:
+    X = rng.random((1000, d))
+    q = rng.random(d)
+    dist = np.linalg.norm(X - q, axis=1)
+    print(f"dims {d:5d}: nearest/farthest distance ratio = {dist.min() / dist.max():.3f}")
+print("As dimensions grow, everything is roughly equally far away, so 'nearest' loses meaning.")`}
+/>
+
+## 2. Naive Bayes: counting words
+
+Naive Bayes applies Bayes' rule assuming features are independent given the class ("naive"). Wrong in theory, surprisingly good for text: fast, needs little data, a classic spam filter.
+
+<CodeCell
+  title="A tiny spam filter"
+  code={`from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
+texts = ["win money now", "free prize claim now", "meeting at noon", "lunch tomorrow?",
+         "claim your free money", "project update attached", "win a free phone", "notes from the meeting"]
+labels = [1, 1, 0, 0, 1, 0, 1, 0]
+vec = CountVectorizer()
+X = vec.fit_transform(texts)
+nb = MultinomialNB().fit(X, labels)
+for t in ["free money meeting", "update on lunch", "claim prize"]:
+    p = nb.predict_proba(vec.transform([t]))[0, 1]
+    print(f"{t!r:24s} P(spam) = {p:.2f}")
+words = vec.get_feature_names_out()
+spamminess = nb.feature_log_prob_[1] - nb.feature_log_prob_[0]
+print("most spammy words:", [words[i] for i in spamminess.argsort()[-4:]])`}
+/>
+
+## Try it live: a spam filter
+
+<NaiveBayesLab />
+
+<BreakIt title="Break both models">
+
+1. kNN with unscaled features: in the code above, append a column with values in the thousands to X and watch distance be dominated by it.
+2. Naive Bayes with a word it never saw: "free" vs "FREE!!!" after a different tokenizer. Laplace smoothing (alpha in MultinomialNB) keeps unseen words from zeroing probabilities; set `alpha=1e-10` and see predictions become extreme.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="kNN with k = 1 has training accuracy…"
+  options={["About 50%", "100% (memorised)", "Always equal to test accuracy", "0%"]}
+  answer={1}
+  explain="That's why you must evaluate kNN on held-out data and tune k with cross-validation."
+/>
+
+<Quiz
+  id="q2"
+  question="Why is naive Bayes called naive?"
+  options={["It is a simple algorithm for beginners", "Features assumed independent", "It ignores the prior", "It uses no probabilities"]}
+  answer={1}
+  explain="'win' and 'money' are not independent in spam, but the assumption makes counting cheap and often still ranks classes correctly."
+/>
+
+<Innovate>
+
+kNN over **embeddings** is how modern semantic search works. Sketch how you'd build "find similar support tickets": embed each ticket, store vectors, return the k nearest for a new ticket. You'll build exactly this in the RAG lesson.
+
+</Innovate>

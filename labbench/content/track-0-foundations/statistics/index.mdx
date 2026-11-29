@@ -1,0 +1,82 @@
+---
+id: statistics
+title: "Describing data: centre, spread, correlation"
+track: "Track 0: Foundations"
+order: 6
+level: beginner
+tier: 1
+est_minutes: 30
+prereqs: [probability]
+objectives:
+  - Compute and interpret mean, median, standard deviation and correlation
+  - Recognize when outliers distort statistics
+  - Avoid the classic "correlation is causation" trap
+---
+
+## 1. Summaries that compress data
+
+Before modelling, you summarize. The trick is knowing what each number hides.
+
+<Diagram
+  title="Pick the right summary"
+  height={200}
+  nodes={[
+    { id: "c", label: "Centre", x: 0, y: 60, kind: "data", detail: "Mean (sensitive to outliers) or median (robust). Use the median for skewed things like incomes or response times." },
+    { id: "s", label: "Spread", x: 200, y: 60, kind: "data", detail: "Standard deviation (same units as data) or interquartile range (robust)." },
+    { id: "r", label: "Relationship", x: 400, y: 60, kind: "data", detail: "Correlation r measures linear association between −1 and 1." },
+    { id: "p", label: "Picture", x: 600, y: 60, kind: "app", detail: "Always plot. Very different datasets can share identical summary statistics (Anscombe's quartet)." }
+  ]}
+  edges={[["c", "s"], ["s", "r"], ["r", "p"]]}
+/>
+
+<StatsLab />
+
+<CodeCell
+  title="Same statistics, different stories (Anscombe's quartet)"
+  code={`import numpy as np
+import matplotlib.pyplot as plt
+x = np.array([10, 8, 13, 9, 11, 14, 6, 4, 12, 7, 5])
+ys = {
+ "I":   [8.04, 6.95, 7.58, 8.81, 8.33, 9.96, 7.24, 4.26, 10.84, 4.82, 5.68],
+ "II":  [9.14, 8.14, 8.74, 8.77, 9.26, 8.10, 6.13, 3.10, 9.13, 7.26, 4.74],
+ "III": [7.46, 6.77, 12.74, 7.11, 7.81, 8.84, 6.08, 5.39, 8.15, 6.42, 5.73],
+}
+fig, axes = plt.subplots(1, 3, figsize=(9, 2.6))
+for ax, (k, y) in zip(axes, ys.items()):
+    y = np.array(y)
+    print(k, "mean", y.mean().round(2), "std", y.std().round(2), "r", np.corrcoef(x, y)[0, 1].round(3))
+    ax.scatter(x, y); ax.set_title(k)
+plt.tight_layout()`}
+/>
+
+## Try it live: the central limit theorem
+
+<CLTLab />
+
+<BreakIt title="Find causation that isn't there">
+
+Ice-cream sales and drowning deaths are strongly correlated. Does ice cream cause drowning? No: both rise in hot weather (a **confounder**). In the correlation slider, r = 0.7 looks convincing, but nothing in the numbers tells you *why*. Models learn correlations too, which is why a model can rely on a shortcut (for example, a hospital's scanner brand) instead of the disease.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Response times: most are 100 ms, a few are 10 seconds. Which summary describes a typical request best?"
+  options={["Mean", "Median", "Maximum", "Standard deviation"]}
+  answer={1}
+  explain="The mean is dragged up by the rare slow requests; the median shows the typical case. Engineers also report p95/p99 for the tail."
+/>
+
+<Quiz
+  id="q2"
+  question="r ≈ 0 between x and y. Which is true?"
+  options={["x and y must be completely independent", "Maybe a curved relationship", "y must be a constant value", "x must be causing y"]}
+  answer={1}
+  explain="Correlation only measures linear association. A perfect U-shape has r ≈ 0."
+/>
+
+<Innovate>
+
+Plot the fourth Anscombe dataset (x all 8 except one point at 19; look it up) and add it to the code. What single point creates its correlation? Write a one-line rule for yourself about checking plots.
+
+</Innovate>

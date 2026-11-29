@@ -1,0 +1,120 @@
+---
+id: iot-security
+title: "IoT security and threat modelling"
+track: "Track 5: IoT"
+order: 26
+level: intermediate
+tier: 1
+est_minutes: 45
+prereqs: [iot-architecture, ota-provisioning]
+objectives:
+  - Threat-model an IoT system with STRIDE
+  - "Apply the essential controls: unique credentials, TLS, signed updates, least privilege"
+  - Understand how TLS protects data in transit
+---
+
+## 1. Think like an attacker
+
+Click each box to see what can go wrong there, then step through how an attacker might move through a weak system.
+
+<Diagram
+  title="Attack surface of a smart greenhouse"
+  height={260}
+  steps={[
+    { text: "Recon: the attacker scans the internet and finds an MQTT broker on port 1883 with no password.", active: ["broker"] },
+    { text: "They subscribe to # and read every message (information disclosure).", active: ["broker", "dash"] },
+    { text: "They publish 'pump on' to the command topic (tampering): flooding.", active: ["broker", "dev"] },
+    { text: "Device firmware has a hard-coded shared password, extracted from one stolen device (spoofing every device).", active: ["dev", "fw"] },
+    { text: "Unsigned OTA lets them install malicious firmware on the whole fleet (elevation of privilege).", active: ["fw", "dev"] },
+    { text: "Defences: authentication + TLS on the broker, per-device credentials, topic ACLs, signed updates, device-side safety limits.", active: ["broker", "dev", "fw", "dash"] }
+  ]}
+  nodes={[
+    { id: "dev", label: "Devices", x: 0, y: 60, kind: "hw", detail: "Physical access, debug ports (UART/JTAG), extracted secrets, unsafe defaults." },
+    { id: "fw", label: "Firmware / OTA", x: 0, y: 180, kind: "hw", detail: "Unsigned updates, old vulnerable libraries, no secure boot." },
+    { id: "broker", label: "Broker / API", x: 280, y: 60, kind: "net", detail: "Open ports, no auth, no TLS, wildcard access for everyone." },
+    { id: "dash", label: "Dashboard / cloud", x: 560, y: 60, kind: "app", detail: "Weak passwords, no MFA, injection bugs, leaked API keys." }
+  ]}
+  edges={[["dev", "broker", "telemetry"], ["broker", "dash"], ["dash", "broker", "commands"], ["fw", "dev"]]}
+/>
+
+<CompareLab
+  title="STRIDE threats applied to IoT"
+  columns={["Threat", "Meaning", "IoT example", "Control"]}
+  rows={[
+    ["Spoofing", "Pretending to be someone else", "Fake sensor publishes false readings", "Per-device credentials / client certificates"],
+    ["Tampering", "Changing data or code", "Altered commands or firmware", "TLS, signed firmware, secure boot"],
+    ["Repudiation", "Denying an action", "'I never sent that command'", "Authenticated, timestamped audit logs"],
+    ["Information disclosure", "Leaking data", "Reading camera/occupancy data", "Encryption in transit and at rest, topic ACLs"],
+    ["Denial of service", "Making it unavailable", "Flooding the broker, radio jamming", "Rate limits, local fallback behaviour"],
+    ["Elevation of privilege", "Gaining more rights", "Device credentials allow admin topics", "Least privilege, separate admin accounts"]
+  ]}
+/>
+
+<Diagram
+  title="How TLS protects a connection"
+  height={210}
+  steps={[
+    { text: "Client hello: the device proposes TLS versions and ciphers.", active: ["c", "s"] },
+    { text: "Server sends its certificate, signed by a certificate authority (or your own CA). The device checks it against a trusted root it stores: this stops impostor servers.", active: ["s", "ca"] },
+    { text: "Both sides agree on a fresh session key (ECDHE key exchange); eavesdroppers can't derive it.", active: ["c", "s"] },
+    { text: "All further data is encrypted and integrity-protected. With mutual TLS, the device also presents its own certificate.", active: ["c", "s", "data"] }
+  ]}
+  nodes={[
+    { id: "c", label: "Device", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "s", label: "Broker", x: 300, y: 60, kind: "net", detail: "" },
+    { id: "ca", label: "Trusted CA certificate", x: 300, y: 160, kind: "data", detail: "Stored on the device." },
+    { id: "data", label: "Encrypted MQTT on 8883", x: 600, y: 60, kind: "app", detail: "" }
+  ]}
+  edges={[["c", "s"], ["s", "c"], ["ca", "c", "verify"], ["s", "data"]]}
+/>
+
+<ChecklistLab
+  id="sec"
+  title="IoT security baseline (aligned with ETSI EN 303 645 basics)"
+  items={[
+    "No default or shared passwords: unique credentials per device",
+    "Broker requires authentication; TLS enabled; anonymous access off",
+    "Topic access control: each device can only publish/subscribe to its own topics",
+    "Firmware updates are signed and verified; rollback protection",
+    "Secure boot and flash encryption enabled in production",
+    "Debug interfaces disabled or locked",
+    "Software components kept up to date; a way to report vulnerabilities",
+    "Minimal data collected; personal data encrypted",
+    "Device keeps safe behaviour when offline or under attack",
+    "Easy, documented way to delete user data and reset the device"
+  ]}
+/>
+
+<GuardrailLab />
+
+## Try it live: close the risks
+
+<ThreatModelLab />
+
+<BreakIt title="The open broker">
+
+Picture a broker reachable from the internet with anonymous access: anyone subscribing to `#` sees everything, and anyone can publish commands. Researchers regularly find tens of thousands of such brokers. Even on a home LAN, enable authentication: compromised laptops and guest devices live on LANs too.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why must each device have its own credentials?"
+  options={["It's easier to remember one key", "One stolen key only burns one device", "Brokers refuse shared keys", "It saves bandwidth"]}
+  answer={1}
+  explain="A shared fleet password extracted from one device unlocks all of them."
+/>
+
+<Quiz
+  id="q2"
+  question="What does checking the server's certificate on the device prevent?"
+  options={["Slow connections", "Impostor servers (man-in-the-middle)", "Packet loss on the link", "Battery drain"]}
+  answer={1}
+  explain="Encryption without authentication protects you from eavesdroppers but not from talking to the wrong party."
+/>
+
+<Innovate>
+
+Do a 30-minute STRIDE threat model of your capstone system: list assets (data, actuators), entry points, the top 5 threats, and one control for each. Then tick off what you can implement in the next week.
+
+</Innovate>

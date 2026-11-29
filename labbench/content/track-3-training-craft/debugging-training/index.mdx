@@ -1,0 +1,108 @@
+---
+id: debugging-training
+title: Debugging training runs
+track: "Track 3: Training Craft & Innovation"
+order: 7
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [regularization-dl, optimizers]
+objectives:
+  - Diagnose common failures from loss curves
+  - Apply a systematic checklist (overfit one batch, check data, check shapes)
+  - Fix NaNs, flat losses and silent bugs
+---
+
+## 1. Read the symptoms
+
+<DebugTrainingLab />
+
+Press **🎲 Mystery run** and diagnose it from the curves alone. Repeat until you can recognize every scenario.
+
+<Diagram
+  title="Debugging flowchart"
+  height={300}
+  steps={[
+    { text: "Is the loss NaN or exploding? Lower the learning rate, check for division by zero / log(0), normalize inputs, add gradient clipping.", active: ["start", "nan"] },
+    { text: "Is the loss flat at the 'random guessing' level? Try to overfit ONE small batch. If you can't, the bug is in the model/loss/labels, not in generalization.", active: ["start", "flat", "one"] },
+    { text: "Can't overfit one batch: check labels match inputs, the loss matches the output (logits vs probabilities), the optimizer actually updates (zero_grad/step), and shapes.", active: ["one", "bug"] },
+    { text: "Train loss falls but validation doesn't: overfitting or a train/val distribution difference. Regularize, augment, check the split.", active: ["start", "gap"] },
+    { text: "Everything looks fine but results are poor: check the data pipeline by eye (plot inputs after preprocessing), compare with a simple baseline.", active: ["start", "eye"] }
+  ]}
+  nodes={[
+    { id: "start", label: "Look at train + val loss", x: 260, y: 0, kind: "loss", detail: "Always log both, per step and per epoch." },
+    { id: "nan", label: "NaN / exploding", x: 0, y: 110, kind: "other", detail: "" },
+    { id: "flat", label: "Flat, high", x: 180, y: 110, kind: "other", detail: "" },
+    { id: "gap", label: "Train ↓ val ↑", x: 360, y: 110, kind: "other", detail: "" },
+    { id: "eye", label: "OK but poor", x: 540, y: 110, kind: "other", detail: "" },
+    { id: "one", label: "Overfit 1 batch?", x: 180, y: 210, kind: "model", detail: "The most useful single debugging test." },
+    { id: "bug", label: "Fix the bug", x: 0, y: 210, kind: "app", detail: "" }
+  ]}
+  edges={[["start", "nan"], ["start", "flat"], ["start", "gap"], ["start", "eye"], ["flat", "one"], ["one", "bug", "no"]]}
+/>
+
+<CodeCell
+  title="Classic silent bugs, each one runs without errors"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+logits = rng.normal(size=(4, 3)); y = np.array([0, 2, 1, 2])
+probs = np.exp(logits) / np.exp(logits).sum(1, keepdims=True)
+# Bug 1: applying softmax twice (e.g. softmax layer + a loss that expects logits)
+p2 = np.exp(probs) / np.exp(probs).sum(1, keepdims=True)
+print("probabilities after double softmax are squashed toward uniform:", p2[0].round(3), "vs", probs[0].round(3))
+# Bug 2: labels and inputs shuffled separately
+X = np.arange(8); labels = X % 2
+Xs = rng.permutation(X); ls = rng.permutation(labels)
+print("pairs after separate shuffles still match?", (Xs % 2 == ls).mean(), "(should be 1.0)")
+# Bug 3: broadcasting a (n,1) prediction against (n,) targets
+pred = np.array([[1.0], [2.0], [3.0]]); target = np.array([1.0, 2.0, 3.0])
+print("loss with shape bug:", ((pred - target) ** 2).mean(), " correct:", ((pred.ravel() - target) ** 2).mean())`}
+/>
+
+<ChecklistLab
+  id="debug"
+  title="Before you blame the model"
+  items={[
+    "Plot a few training inputs AFTER preprocessing, with their labels",
+    "Check the class balance and a dumb baseline score",
+    "Overfit a single batch to near-zero loss",
+    "Print tensor shapes at every layer once",
+    "Verify the loss expects what the model outputs (logits vs probabilities)",
+    "Confirm train and eval modes (dropout/batchnorm) are switched correctly",
+    "Fix random seeds and rerun: is the result stable?",
+    "Start with a known-good learning rate (e.g. Adam 3e-4) and scale from there",
+    "Log gradients' norms: zero = not learning, huge = exploding"
+  ]}
+/>
+
+## Try it live: diagnose the curve
+
+<CurveDiagnoseLab />
+
+<BreakIt title="Hide a bug, then find it">
+
+In the code cell, introduce a bug of your own into one of the examples (e.g. off-by-one in labels: `y - 1`). Give it to a friend or come back tomorrow and try to find it using only the checklist. Most real training failures are data or pipeline bugs, not model architecture problems.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Your model can't even overfit a batch of 8 examples. The likely cause is…"
+  options={["Too little regularization", "A pipeline bug", "Too much data", "Overfitting"]}
+  answer={1}
+  explain="Any reasonable network should memorize 8 examples. Failing means something is broken."
+/>
+
+<Quiz
+  id="q2"
+  question="Loss is exactly 0.693 for binary classification and never moves. This number is…"
+  options={["A very good result", "−log 0.5: it predicts 50/50", "A learning rate that is too high", "Too few training epochs"]}
+  answer={1}
+  explain="Recognizing the 'random guess' loss (log 2 for binary, log K for K classes) tells you nothing is being learned."
+/>
+
+<Innovate>
+
+Write your own "training health report" function: given a list of train/val losses, it returns warnings such as "possible overfitting since epoch 12" or "loss not decreasing". Test it on curves exported from the NN playground.
+
+</Innovate>

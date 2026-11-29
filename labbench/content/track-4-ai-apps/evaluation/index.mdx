@@ -1,0 +1,87 @@
+---
+id: evaluation
+title: Evaluating LLM apps and monitoring them
+track: "Track 4: AI Applications"
+order: 10
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [rag-evaluation, prompting]
+objectives:
+  - Build a test set and automatic checks for an LLM application
+  - Know the pitfalls of string metrics and LLM-as-judge
+  - Monitor quality, latency and cost after launch
+---
+
+## 1. "It looked fine on three examples" is not evaluation
+
+<EvalLab />
+
+<Diagram
+  title="An evaluation stack for LLM apps"
+  height={240}
+  nodes={[
+    { id: "set", label: "Test set", x: 0, y: 0, kind: "data", detail: "50–500 real-looking inputs with expected behaviour; include edge cases and adversarial inputs." },
+    { id: "code", label: "Code checks", x: 220, y: 0, kind: "model", detail: "Valid JSON? Required fields? Contains a citation? Under 100 words?" },
+    { id: "ref", label: "Reference metrics", x: 440, y: 0, kind: "model", detail: "Exact match, token F1, keyword presence where answers are short." },
+    { id: "judge", label: "LLM-as-judge", x: 660, y: 0, kind: "model", detail: "A model grades with a rubric. Check its agreement with human labels; swap answer order to detect position bias." },
+    { id: "human", label: "Human review", x: 330, y: 120, kind: "app", detail: "Read a sample every release. Nothing replaces looking." },
+    { id: "mon", label: "Production monitoring", x: 550, y: 120, kind: "loss", detail: "Latency, tokens/cost, error rates, user feedback, drift in input topics." }
+  ]}
+  edges={[["set", "code"], ["set", "ref"], ["set", "judge"], ["judge", "human"], ["human", "mon"]]}
+/>
+
+<CodeCell
+  title="A tiny regression-test harness for prompts"
+  code={`import json, re
+tests = [
+  {"input": "Pump LED blinks twice", "must_contain": ["sensor"], "max_words": 40},
+  {"input": "How long can the pump run?", "must_contain": ["20"], "max_words": 30},
+  {"input": "What's the capital of France?", "must_contain": ["don't know", "only"], "any": True, "max_words": 30},
+]
+def fake_model(prompt):        # replace with a real call to Ollama
+    canned = {"Pump LED blinks twice": "Two blinks mean the sensor was not found. Check the cable.",
+              "How long can the pump run?": "At most 20 seconds at a time.",
+              "What's the capital of France?": "Paris."}
+    return canned[prompt]
+passed = 0
+for t in tests:
+    out = fake_model(t["input"]); low = out.lower()
+    hits = [k.lower() in low for k in t["must_contain"]]
+    ok = (any(hits) if t.get("any") else all(hits)) and len(out.split()) <= t["max_words"]
+    passed += ok
+    print(("PASS" if ok else "FAIL"), "|", t["input"], "->", out)
+print(f"{passed}/{len(tests)} passed  (the last one fails on purpose: the assistant should stay in scope)")`}
+/>
+
+## Try it live: how big must a test set be
+
+<EvalSampleSizeLab />
+
+<BreakIt title="Judge bias">
+
+With Ollama running, click **judge** on several rows. The judge asks twice with the answers swapped; inconsistent verdicts reveal **position bias**. Also edit system B's answers to be long and confident but wrong: many judges prefer them (verbosity bias). Always validate a judge against your own labels before trusting it.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Exact-match accuracy is 30%, yet humans rate 90% of answers correct. Why?"
+  options={["The humans are wrong", "Answers are paraphrased", "The model is broken", "The test set is too big"]}
+  answer={1}
+  explain="Use normalized or semantic metrics, rubrics, or judges for open-ended text."
+/>
+
+<Quiz
+  id="q2"
+  question="Before switching to a new prompt or model, you should…"
+  options={["Try it on one example", "Run the whole test set", "Ask the model if it's better", "Change the temperature"]}
+  answer={1}
+  explain="Improvements on some cases often come with regressions on others."
+/>
+
+<Innovate>
+
+Create a 20-case test set for your RAG assistant: 12 normal questions, 4 paraphrases, 2 unanswerable, 2 prompt-injection attempts. Write pass/fail rules for each. Run it every time you change chunking, prompt or model, and keep the results in the experiment tracker.
+
+</Innovate>

@@ -1,0 +1,128 @@
+---
+id: transfer-learning
+title: Transfer learning and fine-tuning
+track: "Track 3: Training Craft & Innovation"
+order: 2
+level: intermediate
+tier: 2
+est_minutes: 40
+prereqs: [cnns, augmentation]
+objectives:
+  - Reuse a pretrained network for a new task with little data
+  - Choose between feature extraction, partial and full fine-tuning
+  - Avoid catastrophic forgetting with layer-wise learning rates
+---
+
+## 1. Stand on the shoulders of giants
+
+A network pretrained on millions of images already detects edges, textures, shapes and parts. For a new task (your 300 photos of plant diseases), you keep that knowledge and only retrain the top.
+
+<Diagram
+  title="Three ways to reuse a pretrained network"
+  height={250}
+  steps={[
+    { text: "Feature extraction: freeze the whole backbone; train only a new head. Fast, needs very little data.", active: ["b1", "b2", "b3", "head"] },
+    { text: "Partial fine-tuning: also unfreeze the last block(s) with a small learning rate. Adapts high-level features to your domain.", active: ["b3", "head"] },
+    { text: "Full fine-tuning: train everything with a small learning rate. Best with more data or a very different domain (X-rays, spectrograms).", active: ["b1", "b2", "b3", "head"] }
+  ]}
+  nodes={[
+    { id: "in", label: "Your images", x: 0, y: 60, kind: "data", detail: "A few hundred per class." },
+    { id: "b1", label: "Early layers", x: 170, y: 60, kind: "model", detail: "Edges, colours: universal, keep frozen." },
+    { id: "b2", label: "Middle layers", x: 340, y: 60, kind: "model", detail: "Textures, parts." },
+    { id: "b3", label: "Late layers", x: 510, y: 60, kind: "model", detail: "Object-level features: most task-specific." },
+    { id: "head", label: "New head", x: 680, y: 60, kind: "loss", detail: "Linear layer with your number of classes." }
+  ]}
+  edges={[["in", "b1"], ["b1", "b2"], ["b2", "b3"], ["b3", "head"]]}
+/>
+
+<FormulaLab
+  title="How many parameters are you actually training?"
+  inputs={[
+    { id: "backbone", label: "Backbone parameters (millions)", min: 1, max: 100, value: 11.7, log: true },
+    { id: "unfrozen", label: "Share of backbone unfrozen", min: 0, max: 1, step: 0.05, value: 0 },
+    { id: "feat", label: "Feature size", min: 128, max: 2048, step: 128, value: 512 },
+    { id: "cls", label: "Classes", min: 2, max: 100, step: 1, value: 5 },
+    { id: "n", label: "Labelled images", min: 50, max: 100000, value: 500, log: true }
+  ]}
+  compute={(v) => {
+    const trainable = v.backbone * 1e6 * v.unfrozen + v.feat * v.cls + v.cls;
+    const ratio = trainable / v.n;
+    return {
+      outputs: [
+        { label: "Trainable parameters", value: trainable, digits: 0 },
+        { label: "Parameters per labelled image", value: ratio, digits: 1, tone: ratio > 2000 ? "bad" : ratio > 200 ? "warn" : "ok" }
+      ],
+      note: "With few images, keep most of the backbone frozen; unfreeze more as data grows. ResNet-18 has about 11.7M parameters and 512 features."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Transfer in the browser: reuse features learned on one task for a new task"
+  code={`import numpy as np
+from sklearn.datasets import load_digits
+from sklearn.neural_network import MLPClassifier
+from sklearn.linear_model import LogisticRegression
+X, y = load_digits(return_X_y=True); X = X / 16
+src, tgt = np.arange(900), np.arange(900, 1797)
+# "Pretraining": a network learns to recognise digits 0-9 on the first 900 images
+backbone = MLPClassifier(hidden_layer_sizes=(64,), max_iter=500, random_state=0).fit(X[src], y[src])
+features = lambda A: np.maximum(0, A @ backbone.coefs_[0] + backbone.intercepts_[0])   # frozen hidden layer
+# New task on new images: is the digit even? Only a handful of labels available.
+Xt, yt = X[tgt], (y[tgt] % 2 == 0).astype(int)
+print("labels | raw pixels + logistic head | frozen pretrained features + head  (mean of 10 random draws)")
+for n in [10, 20, 40, 100]:
+    raw, tl = [], []
+    for seed in range(10):
+        idx = np.random.default_rng(seed).permutation(len(yt)); few, test = idx[:n], idx[300:]
+        raw.append(LogisticRegression(max_iter=2000).fit(Xt[few], yt[few]).score(Xt[test], yt[test]))
+        tl.append(LogisticRegression(max_iter=2000).fit(features(Xt[few]), yt[few]).score(features(Xt[test]), yt[test]))
+    print(f"{n:6d} | {np.mean(raw):26.3f} | {np.mean(tl):.3f}")`}
+/>
+
+<CodeCell
+  title="Real fine-tuning with torchvision ResNet-18 (local server, downloads weights ~45 MB once)"
+  runtime="server"
+  code={`import torch, torch.nn as nn, torchvision
+m = torchvision.models.resnet18(weights="IMAGENET1K_V1")
+for p in m.parameters(): p.requires_grad = False          # freeze backbone
+m.fc = nn.Linear(m.fc.in_features, 5)                      # new head for 5 classes
+for p in m.layer4.parameters(): p.requires_grad = True     # optionally unfreeze the last block
+opt = torch.optim.AdamW([{"params": m.fc.parameters(), "lr": 1e-3},
+                         {"params": m.layer4.parameters(), "lr": 1e-4}])   # smaller LR deeper in
+trainable = sum(p.numel() for p in m.parameters() if p.requires_grad)
+print(f"trainable params: {trainable:,} of {sum(p.numel() for p in m.parameters()):,}")
+print("next: build an ImageFolder dataset with the model's normalization and train a few epochs")`}
+/>
+
+## Try it live: transfer with few labels
+
+<TransferLab />
+
+<BreakIt title="Destroy the pretrained knowledge">
+
+Fine-tune the whole network with a large learning rate (e.g. 1e-2) on 50 images: the first few updates scramble the pretrained features (**catastrophic forgetting**) and accuracy ends up worse than feature extraction. Use small learning rates for pretrained layers, and warm up the new head first.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="You have 200 labelled images of 4 plant diseases. Best start?"
+  options={["Train a CNN from scratch", "Frozen backbone, new head", "Run k-means on raw pixels", "Train a GAN on the images"]}
+  answer={1}
+  explain="Pretrained features plus a small head is the strongest low-data approach."
+/>
+
+<Quiz
+  id="q2"
+  question="Why use a smaller learning rate for pretrained layers than for the new head?"
+  options={["To save memory during training", "To keep pretrained knowledge", "PyTorch requires it", "To slow training down on purpose"]}
+  answer={1}
+  explain="Discriminative (layer-wise) learning rates are a standard fine-tuning trick."
+/>
+
+<Innovate>
+
+In the browser code, add n = 300 and 600 and see where the two columns meet: that crossover tells you when pretraining stops mattering. Then try pretraining on digits 0–4 only and transferring to 5–9 as a 5-class task. You'll find it barely helps: features transfer well when the source task is broad and related, not when it's a narrow slice. That's why foundation models are trained on huge, varied data.
+
+</Innovate>

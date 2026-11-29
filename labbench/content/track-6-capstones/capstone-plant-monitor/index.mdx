@@ -1,0 +1,144 @@
+---
+id: capstone-plant-monitor
+title: "Capstone: smart plant monitor with ML and a chat assistant"
+track: "Track 6: Capstones"
+order: 1
+level: advanced
+tier: 3
+est_minutes: 600
+prereqs: [mqtt, tinyml-workflow, rag, agents, low-power]
+objectives:
+  - Build a full IoT + AI system from sensor to chat interface
+  - Combine edge logic, MQTT, a time-series store, anomaly detection and a local LLM
+  - Ship it with safety limits, security basics and documentation
+---
+
+## 1. What you'll build
+
+A device reads soil moisture, temperature and humidity, waters the plant safely, and reports over MQTT. A server stores data, detects anomalies (sensor failure, pump stuck) and powers a local AI assistant you can ask "How is my basil doing?" The starter code is in `labs/capstone-plant-monitor/`.
+
+<Diagram
+  title="System architecture"
+  height={300}
+  steps={[
+    { text: "Device (ESP32, MicroPython): read sensors every 5 min, apply safety-limited watering, publish JSON over MQTT. Simulate it first in MicroSim.", active: ["dev"] },
+    { text: "Broker (Mosquitto on your PC) with a password and per-device topics.", active: ["dev", "broker"] },
+    { text: "Ingest service (Python): subscribes, validates and stores readings in SQLite.", active: ["broker", "ingest", "db"] },
+    { text: "Anomaly detector: rolling z-scores per sensor + 'pump on but moisture not rising' rule.", active: ["db", "anom"] },
+    { text: "Assistant: a local LLM agent with tools get_latest(), get_history(hours) and the plant-care guide via RAG.", active: ["db", "agent", "rag"] },
+    { text: "Dashboard + alerts: charts with thresholds, device-offline indicator, and chat.", active: ["anom", "agent", "ui"] }
+  ]}
+  nodes={[
+    { id: "dev", label: "ESP32 + sensors + pump", x: 0, y: 100, kind: "hw", detail: "Soil probe (ADC), DHT22/SHT31 (I2C), MOSFET/relay for a 5 V pump." },
+    { id: "broker", label: "MQTT broker", x: 200, y: 100, kind: "net", detail: "plants/<device>/telemetry, plants/<device>/cmd, plants/<device>/status (retained + last-will)." },
+    { id: "ingest", label: "Ingest service", x: 400, y: 0, kind: "app", detail: "paho-mqtt → pydantic validation → SQLite." },
+    { id: "db", label: "SQLite time series", x: 400, y: 200, kind: "data", detail: "Raw + 15-min aggregates." },
+    { id: "anom", label: "Anomaly detector", x: 600, y: 0, kind: "model", detail: "From Tracks 1 and 5." },
+    { id: "rag", label: "Plant-care docs (RAG)", x: 600, y: 200, kind: "data", detail: "" },
+    { id: "agent", label: "LLM agent (Ollama)", x: 800, y: 100, kind: "model", detail: "Tools + retrieval; never directly controls the pump without confirmation." },
+    { id: "ui", label: "Dashboard + chat", x: 1000, y: 100, kind: "app", detail: "" }
+  ]}
+  edges={[["dev", "broker"], ["broker", "ingest"], ["ingest", "db"], ["db", "anom"], ["db", "agent"], ["rag", "agent"], ["anom", "ui"], ["agent", "ui"], ["ui", "broker", "commands"], ["broker", "dev"]]}
+/>
+
+## 2. Step 1 in the simulator: the device firmware
+
+<MicroSim
+  title="Plant monitor firmware (simulated)"
+  seconds={30}
+  parts={[{ type: "pot", pin: 34, label: "soil" }, { type: "dht", pin: 4 }, { type: "led", pin: 26, color: "#0a84ff", label: "pump" }, { type: "led", pin: 2, color: "#ff3b30", label: "status" }]}
+  code={`from machine import Pin, ADC
+import dht, time, json
+
+soil = ADC(Pin(34)); air = dht.DHT22(Pin(4))
+pump = Pin(26, Pin.OUT, value=0); status = Pin(2, Pin.OUT)
+DRY, WET = 0.70, 0.30          # calibrated ADC fractions (dry reads high)
+PUMP_MAX_MS, COOLDOWN_MS = 3000, 10000
+last_water = -COOLDOWN_MS
+seq = 0
+
+def moisture_pct():
+    raw = sum(soil.read_u16() for _ in range(8)) / 8 / 65535   # oversample
+    return max(0, min(100, (DRY - raw) / (DRY - WET) * 100))
+
+while True:
+    seq += 1
+    status.on()
+    air.measure()
+    m = moisture_pct()
+    msg = {"seq": seq, "soil": round(m, 1), "t": air.temperature(), "h": air.humidity()}
+    now = time.ticks_ms()
+    if m < 30 and time.ticks_diff(now, last_water) > COOLDOWN_MS:
+        pump.on(); time.sleep_ms(PUMP_MAX_MS); pump.off()      # hard time limit
+        last_water = time.ticks_ms(); msg["watered"] = True
+    print(json.dumps(msg))                                     # on hardware: mqtt.publish(...)
+    status.off()
+    time.sleep(4)`}
+/>
+
+Set the soil knob to dry (turn it right, above 0.7) or tick "turn it slowly" and watch the pump obey the cooldown.
+
+## 3. Milestones and rubric
+
+<ChecklistLab
+  id="milestones"
+  title="Milestones"
+  tag="Capstone"
+  items={[
+    "M1: Firmware works in MicroSim with safety limits and a sequence number",
+    "M2: Real hardware wired and calibrated (dry/wet readings recorded)",
+    "M3: Mosquitto with authentication; device publishes telemetry + retained status + last-will",
+    "M4: Ingest service stores readings in SQLite; 15-min aggregates",
+    "M5: Anomaly rules: stale sensor, stuck pump, out-of-range values; alerts with hysteresis",
+    "M6: Plant-care documents indexed for RAG; eval set of 10 questions with recall@3 ≥ 0.8",
+    "M7: Agent with get_latest/get_history tools answers 'How is my basil doing?' with real numbers",
+    "M8: Dashboard with charts, thresholds, offline indicator and chat",
+    "M9: Power budget and battery/solar plan documented",
+    "M10: Threat model + README + model card; demo video or screenshots"
+  ]}
+/>
+
+<CompareLab
+  title="Rubric (self-assessment)"
+  columns={["Criterion", "Basic", "Good", "Excellent"]}
+  rows={[
+    ["Safety", "Pump timeout", "+ cooldown + offline-safe behaviour", "+ hardware float switch / fuse"],
+    ["Data", "Readings stored", "+ aggregates + retention", "+ data-quality checks and gap detection"],
+    ["ML", "Threshold alerts", "+ z-score anomalies", "+ watering forecast or learned schedule"],
+    ["AI assistant", "Answers from docs", "+ tools with live data and citations", "+ evaluated with a test set, guardrails"],
+    ["Security", "Broker password", "+ per-device credentials + TLS", "+ signed OTA + threat model"],
+    ["Documentation", "README", "+ architecture diagram", "+ model card, power budget, lessons learned"]
+  ]}
+/>
+
+## Try it live: tune the watering rule
+
+<PlantSimLab />
+
+<BreakIt title="Failure drills">
+
+Before calling it done, test: unplug the soil sensor (does it alert instead of watering forever?), stop the broker (does the device buffer and keep its safety rules?), ask the assistant about a plant not in the docs (does it say it doesn't know?), and send a "pump on for 300 s" command (is it refused?).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which component must keep the plant safe even if your PC is off?"
+  options={["The dashboard", "The device firmware", "The LLM agent", "The database"]}
+  answer={1}
+  explain="Safety logic lives on the device."
+/>
+
+<Quiz
+  id="q2"
+  question="How should the chat assistant get the current soil moisture?"
+  options={["Guess from training data", "A database tool, citing value and time", "Read it from the RAG documents", "It shouldn't try"]}
+  answer={1}
+  explain="Live data via tools, background knowledge via RAG, never invented numbers."
+/>
+
+<Innovate>
+
+Add a learning component: train a model that predicts tomorrow's soil moisture from today's readings and the weather, and water only if it predicts dry soil. Compare water used against the simple threshold rule over a simulated month.
+
+</Innovate>

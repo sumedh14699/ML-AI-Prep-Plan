@@ -1,0 +1,90 @@
+---
+id: iot-data-dashboards
+title: "Time-series data, dashboards and alerts"
+track: "Track 5: IoT"
+order: 20
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [iot-architecture]
+objectives:
+  - Store sensor data efficiently with retention and downsampling
+  - Build alerts that don't flap (hysteresis, durations)
+  - Design a useful dashboard
+---
+
+## 1. A live telemetry stream
+
+<SensorDashboardSim />
+
+<Diagram
+  title="Time-series storage strategy"
+  height={210}
+  nodes={[
+    { id: "raw", label: "Raw data (1 s)", x: 0, y: 60, kind: "data", detail: "Keep 7 days: debugging, recent detail." },
+    { id: "m1", label: "1-minute averages (+min/max)", x: 230, y: 60, kind: "data", detail: "Keep 90 days." },
+    { id: "h1", label: "Hourly summaries", x: 460, y: 60, kind: "data", detail: "Keep for years: trends, seasonality, ML training." }
+  ]}
+  edges={[["raw", "m1", "downsample"], ["m1", "h1", "downsample"]]}
+/>
+
+<CodeCell
+  title="A tiny time-series store with SQLite and downsampling"
+  code={`import sqlite3, math, random
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE raw (ts INTEGER, device TEXT, temp REAL)")
+random.seed(0)
+rows = [(t, "zone1", 22 + 3 * math.sin(t / 600) + random.gauss(0, 0.3)) for t in range(0, 3 * 3600, 10)]
+db.executemany("INSERT INTO raw VALUES (?,?,?)", rows)
+q = """SELECT (ts / 900) * 900 AS bucket, ROUND(AVG(temp),2), ROUND(MIN(temp),2), ROUND(MAX(temp),2), COUNT(*)
+       FROM raw GROUP BY bucket ORDER BY bucket"""
+print("15-minute buckets: start | avg | min | max | n")
+for r in db.execute(q).fetchall()[:6]: print(r)
+print("raw rows:", len(rows), "-> 15-min rows:", len(db.execute(q).fetchall()))`}
+/>
+
+<ChecklistLab
+  id="dash"
+  title="Dashboard design checklist"
+  items={[
+    "Top row answers 'is everything OK?' at a glance (status tiles, last-seen times)",
+    "Every chart has units and a sensible time range",
+    "Thresholds drawn on charts so people see how close values are",
+    "Device offline / stale data is shown explicitly, not as a flat line",
+    "Alerts use hysteresis or a minimum duration (e.g. above 30 °C for 5 minutes)",
+    "Each alert says what to do, not just what happened",
+    "Don't alert on things nobody will act on"
+  ]}
+/>
+
+## Try it live: downsampling telemetry
+
+<DownsampleLab />
+
+<BreakIt title="Alert fatigue">
+
+Set hysteresis to 0 in the stream: noise around the threshold toggles the alert repeatedly. Ten alerts per hour train people to ignore them, and then the real one is missed. Add hysteresis, require the condition to persist, and group related alerts.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why keep min and max, not just the average, when downsampling?"
+  options={["To use up more storage", "Averages hide short spikes", "Databases require it", "For colour-coding charts"]}
+  answer={1}
+  explain="Store aggregates that preserve what you care about."
+/>
+
+<Quiz
+  id="q2"
+  question="A temperature alert flips on and off every few seconds near 30 °C. Fix?"
+  options={["Lower the threshold", "Add hysteresis or a hold time", "Sample the sensor faster", "Remove the sensor"]}
+  answer={1}
+  explain="Different on/off thresholds and duration checks stop flapping."
+/>
+
+<Innovate>
+
+Install Grafana or use the LabBench server's SQLite to build a real dashboard for simulated greenhouse data (the server has a `/sim/telemetry` endpoint). Include: current values, 24 h charts with thresholds, a device-offline indicator, and one alert rule with hysteresis.
+
+</Innovate>

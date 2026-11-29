@@ -1,0 +1,104 @@
+---
+id: optimizers
+title: "Optimizers: SGD, momentum, Adam, learning rates"
+track: "Track 2: Deep Learning"
+order: 5
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [backpropagation]
+objectives:
+  - See how the learning rate decides convergence, oscillation or divergence
+  - Compare SGD, momentum, RMSProp and Adam on hard landscapes
+  - Use mini-batches, warmup and learning-rate schedules
+---
+
+## 1. One knob above all: the learning rate
+
+<GradientDescentLab />
+
+## 2. Smarter steps
+
+Plain SGD follows the steepest slope, which zig-zags in narrow valleys. Momentum remembers past directions; adaptive methods (RMSProp, Adam) scale each parameter's step by how large its gradients have been.
+
+<OptimizerRaceLab />
+
+<Diagram
+  title="Update rules side by side"
+  height={220}
+  nodes={[
+    { id: "sgd", label: "SGD", x: 0, y: 0, kind: "model", detail: "w ← w − η·g" },
+    { id: "mom", label: "Momentum", x: 220, y: 0, kind: "model", detail: "v ← βv + g;  w ← w − η·v. Rolls through flat areas and damps zig-zags." },
+    { id: "rms", label: "RMSProp", x: 440, y: 0, kind: "model", detail: "s ← ρs + (1−ρ)g²;  w ← w − η·g/√s. Per-parameter step sizes." },
+    { id: "adam", label: "Adam / AdamW", x: 220, y: 120, kind: "model", detail: "Momentum + RMSProp + bias correction. AdamW decouples weight decay. The default for transformers." }
+  ]}
+  edges={[["sgd", "mom"], ["sgd", "rms"], ["mom", "adam"], ["rms", "adam"]]}
+/>
+
+<FormulaLab
+  title="Learning-rate schedule: warmup + cosine decay"
+  inputs={[
+    { id: "peak", label: "Peak learning rate", min: 0.0001, max: 0.01, value: 0.003, log: true },
+    { id: "warm", label: "Warmup steps", min: 0, max: 2000, step: 50, value: 500 },
+    { id: "total", label: "Total steps", min: 1000, max: 20000, step: 500, value: 10000 },
+    { id: "minr", label: "Final LR as fraction of peak", min: 0, max: 0.5, step: 0.01, value: 0.1 }
+  ]}
+  compute={(v) => {
+    const pts = Array.from({ length: 200 }, (_, i) => {
+      const s = (i / 199) * v.total;
+      const lr = s < v.warm ? (v.peak * s) / Math.max(1, v.warm) : v.peak * (v.minr + (1 - v.minr) * 0.5 * (1 + Math.cos((Math.PI * (s - v.warm)) / Math.max(1, v.total - v.warm))));
+      return [s, lr];
+    });
+    return { plot: { series: [{ name: "learning rate", pts }], xLabel: "training step", yLabel: "LR" }, note: "Warmup avoids huge early updates while Adam's statistics are still noisy; decay lets the model settle into a minimum." };
+  }}
+/>
+
+<CodeCell
+  title="Mini-batch size changes the noise in each step"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+X = rng.normal(size=(5000, 3)); w_true = np.array([2., -1., 0.5]); y = X @ w_true + rng.normal(0, .5, 5000)
+for bs in [1, 32, 5000]:
+    w = np.zeros(3); lr = 0.01 if bs == 1 else 0.1
+    for epoch in range(3):
+        idx = rng.permutation(5000)
+        for i in range(0, 5000, bs):
+            b = idx[i:i + bs]
+            g = 2 * X[b].T @ (X[b] @ w - y[b]) / len(b)
+            w -= lr * g
+    print(f"batch {bs:5d}: w = {w.round(3)}  updates per epoch: {5000 // bs}")`}
+/>
+
+## Try it live: a learning-rate sweep
+
+<LRRangeLab />
+
+<BreakIt title="Find the cliff">
+
+1. On the bowl, raise the learning rate past 1.0: each step overshoots further and the loss explodes. This is the "loss became NaN" you'll meet in real training.
+2. On **rosenbrock**, SGD barely moves along the curved valley while Adam races down it. Then make the learning rate tiny: everyone stalls.
+3. In the race, try **saddle**: starting almost exactly on the ridge, plain SGD sits still for a long time (gradient ≈ 0), while momentum escapes.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Loss decreases, then suddenly shoots to NaN. Most likely fix?"
+  options={["Increase the learning rate", "Lower the learning rate", "Remove the validation set", "Use more layers"]}
+  answer={1}
+  explain="Exploding updates come from steps that are too large for the curvature at that point."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does Adam handle badly scaled parameters better than SGD?"
+  options={["It uses second-order derivatives exactly", "It rescales each step per parameter", "It ignores gradients", "It uses larger batches"]}
+  answer={1}
+  explain="Parameters with tiny gradients get relatively larger steps and vice versa, which straightens zig-zag paths."
+/>
+
+<Innovate>
+
+Implement a "learning-rate range test": train a model for a few hundred steps while increasing the learning rate exponentially from 1e-6 to 1, recording loss at each step. Plot loss vs LR. A good LR is about one order of magnitude below where the loss starts exploding. Try it in the code cell with the linear regression above.
+
+</Innovate>

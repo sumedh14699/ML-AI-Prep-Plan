@@ -1,0 +1,114 @@
+---
+id: circuits
+title: "Series, parallel and voltage dividers"
+track: "Track 5: IoT"
+order: 3
+level: beginner
+tier: 1
+est_minutes: 35
+prereqs: [ohms-law]
+objectives:
+  - Compute currents and voltages in series and parallel circuits
+  - Design a voltage divider and use it to read resistive sensors
+  - Apply Kirchhoff's laws as conservation of charge and energy
+---
+
+## 1. Two ways to connect things
+
+<CircuitLab mode="series" />
+
+<Diagram
+  title="Rules to remember"
+  height={210}
+  nodes={[
+    { id: "s", label: "Series", x: 0, y: 0, kind: "hw", detail: "One path. Same current everywhere. Resistances add: R = R1 + R2. Voltages split in proportion to R." },
+    { id: "p", label: "Parallel", x: 260, y: 0, kind: "hw", detail: "Several paths. Same voltage across each. Currents add. 1/R = 1/R1 + 1/R2 (total is smaller than the smallest)." },
+    { id: "kcl", label: "Kirchhoff current law", x: 0, y: 120, kind: "other", detail: "Current into a junction = current out (charge isn't created or lost)." },
+    { id: "kvl", label: "Kirchhoff voltage law", x: 260, y: 120, kind: "other", detail: "Voltages around any closed loop sum to zero (energy is conserved)." }
+  ]}
+  edges={[["s","p","combine"],["s","kvl","explained by"],["p","kcl","explained by"]]}
+/>
+
+## 2. The voltage divider: how analog sensors talk to microcontrollers
+
+A microcontroller measures **voltage**, but many sensors change **resistance** (thermistors, light sensors, potentiometers). Put the sensor in a divider with a fixed resistor and the output voltage tracks the sensor.
+
+<CircuitLab mode="voltage divider" />
+
+<FormulaLab
+  title="Design a light-sensor divider"
+  inputs={[
+    { id: "vin", label: "Supply", min: 1.8, max: 5, step: 0.1, value: 3.3, unit: "V" },
+    { id: "rfix", label: "Fixed resistor", min: 100, max: 1000000, value: 10000, log: true, unit: "Ω" },
+    { id: "dark", label: "LDR resistance in the dark", min: 10000, max: 10000000, value: 1000000, log: true, unit: "Ω" },
+    { id: "bright", label: "LDR resistance in bright light", min: 100, max: 100000, value: 1000, log: true, unit: "Ω" }
+  ]}
+  compute={(v) => {
+    const out = (r) => (v.vin * v.rfix) / (r + v.rfix);
+    const lo = out(v.dark), hi = out(v.bright);
+    const rs = Array.from({ length: 60 }, (_, k) => 10 ** (2 + k * 0.083));
+    return {
+      outputs: [
+        { label: "Vout in the dark", value: lo, unit: "V" },
+        { label: "Vout in bright light", value: hi, unit: "V" },
+        { label: "Usable swing", value: hi - lo, unit: "V", tone: hi - lo > v.vin * 0.5 ? "ok" : "warn" }
+      ],
+      plot: { series: [{ name: "Vout", pts: rs.map((r) => [Math.log10(r), out(r)]) }], xLabel: "log10(LDR resistance Ω)", yLabel: "Vout (V)" },
+      note: "Best sensitivity when the fixed resistor is near the geometric middle of the sensor's range: √(R_dark·R_bright)."
+    };
+  }}
+/>
+
+<CodeCell
+  title="Solve any resistor network with nodal analysis (NumPy)"
+  code={`import numpy as np
+# Nodes: 0 = ground, 1 = battery +, 2 = middle. Resistors as (node_a, node_b, ohms).
+resistors = [(1, 2, 1000), (2, 0, 2200), (2, 0, 4700)]   # R1 then R2 || R3
+V_batt = 5.0
+n = 3
+G = np.zeros((n, n))
+for a, b, r in resistors:
+    g = 1 / r
+    G[a, a] += g; G[b, b] += g; G[a, b] -= g; G[b, a] -= g
+# fix node 0 = 0 V and node 1 = V_batt, solve for node 2
+known = {0: 0.0, 1: V_batt}
+unknown = [i for i in range(n) if i not in known]
+A = G[np.ix_(unknown, unknown)]
+rhs = -G[np.ix_(unknown, list(known))] @ np.array(list(known.values()))
+v = dict(known); v.update(zip(unknown, np.linalg.solve(A, rhs)))
+print("middle node voltage:", round(v[2], 3), "V")
+for a, b, r in resistors:
+    print(f"R {a}-{b} ({r} Ω): current {(v[a] - v[b]) / r * 1000:.3f} mA")`}
+/>
+
+## Try it live: resistor networks
+
+<SeriesParallelLab />
+
+<BreakIt title="Load the divider">
+
+A divider gives 1.65 V from 3.3 V with two 10 kΩ resistors. Now connect a 1 kΩ "load" across the bottom resistor (in the nodal code, add `(2, 0, 1000)` style resistor): the output sags dramatically. Dividers are for *signals* into high-impedance inputs (like an ADC pin), never for powering things; use a voltage regulator for that.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Two 100 Ω resistors in parallel have a total resistance of…"
+  options={["200 Ω", "50 Ω", "100 Ω", "0 Ω"]}
+  answer={1}
+  explain="1/R = 1/100 + 1/100 → R = 50 Ω. Two paths let twice the current flow."
+/>
+
+<Quiz
+  id="q2"
+  question="Divider with R1 = 10 kΩ (top) and R2 = 10 kΩ (bottom) from 3.3 V. Vout?"
+  options={["3.3 V", "1.65 V", "0 V", "6.6 V"]}
+  answer={1}
+  explain="Vout = 3.3 × 10k / (10k + 10k) = 1.65 V."
+/>
+
+<Innovate>
+
+You need to measure a 0–12 V battery with a 3.3 V ADC. Design a divider that maps 12 V to about 3.0 V, keeps current under 0.1 mA, and uses standard E12 resistor values. Check it with the nodal-analysis code.
+
+</Innovate>

@@ -1,0 +1,115 @@
+---
+id: tinyml-workflow
+title: "TinyML: machine learning on microcontrollers"
+track: "Track 5: IoT"
+order: 23
+level: advanced
+tier: 1
+est_minutes: 55
+prereqs: [quantization-pruning, sensors, mlp-and-activations]
+objectives:
+  - "Run the full pipeline: collect, window, featurize, train, quantize, deploy"
+  - Fit a model into kilobytes of RAM and flash
+  - Keep feature code identical on the PC and the device
+---
+
+## 1. ML where the data is born
+
+Sending raw accelerometer data at 100 Hz over radio drains batteries and leaks privacy. Running a tiny model on the device sends only the result ("shake detected") and works offline.
+
+<Diagram
+  title="TinyML pipeline"
+  height={250}
+  steps={[
+    { text: "Collect labelled sensor windows from the real device, worn or mounted the way it will be used.", active: ["col"] },
+    { text: "Window the stream (e.g. 1 s at 50 Hz) and compute features (std, peak-to-peak, zero crossings, FFT bands) or keep raw for a small CNN.", active: ["col", "feat"] },
+    { text: "Train a small model on a PC (Keras/PyTorch/scikit-learn).", active: ["feat", "train"] },
+    { text: "Quantize to int8 with a representative dataset; check accuracy after quantization.", active: ["train", "quant"] },
+    { text: "Convert to a C array (TFLite Micro, Edge Impulse, emlearn) and run it on the device with the SAME feature code.", active: ["quant", "dev"] }
+  ]}
+  nodes={[
+    { id: "col", label: "Collect", x: 0, y: 60, kind: "data", detail: "Hundreds of windows per class." },
+    { id: "feat", label: "Window + features", x: 170, y: 60, kind: "data", detail: "Most of the accuracy comes from here." },
+    { id: "train", label: "Train small model", x: 340, y: 60, kind: "model", detail: "Hundreds to a few thousand parameters." },
+    { id: "quant", label: "Quantize int8", x: 510, y: 60, kind: "model", detail: "4× smaller, integer maths." },
+    { id: "dev", label: "Deploy to MCU", x: 680, y: 60, kind: "hw", detail: "Inference in microseconds to milliseconds." }
+  ]}
+  edges={[["col", "feat"], ["feat", "train"], ["train", "quant"], ["quant", "dev"]]}
+/>
+
+## 2. Build a gesture recognizer, end to end
+
+<TinyMLLab />
+
+<CodeCell
+  title="Export a trained model to a C array for a microcontroller (emlearn-style, by hand)"
+  code={`import numpy as np
+from sklearn.neural_network import MLPClassifier
+rng = np.random.default_rng(0)
+X = np.r_[rng.normal(0.05, 0.02, (100, 2)), rng.normal(0.5, 0.1, (100, 2))]; y = np.r_[np.zeros(100), np.ones(100)]
+m = MLPClassifier(hidden_layer_sizes=(6,), max_iter=2000, random_state=0).fit(X, y)
+scale = max(np.abs(W).max() for W in m.coefs_) / 127
+def c_array(name, a): return f"const int8_t {name}[{a.size}] = {{{', '.join(str(int(v)) for v in np.round(a.ravel() / scale))}}};"
+print(f"// scale = {scale:.6f}  (multiply int8 values by this)")
+print(c_array("W1", m.coefs_[0])); print(c_array("W2", m.coefs_[1]))
+print(f"// total weight bytes: {sum(W.size for W in m.coefs_)}")
+print("// on the device: features -> int8 dot products -> ReLU -> output, using the same scaling")`}
+/>
+
+<MicroSim
+  title="On-device inference loop (a hand-written 'model' over features)"
+  seconds={10}
+  parts={[{ type: "pot", pin: 34 }, { type: "led", pin: 2, color: "#ff3b30", label: "shake detected" }]}
+  code={`from machine import Pin, ADC
+import time, math
+
+accel = ADC(Pin(34))            # stand-in for an accelerometer axis
+led = Pin(2, Pin.OUT)
+W, B = 40.0, -1.2               # 'trained' weight and bias for feature = std of window
+
+window = []
+while True:
+    window.append(accel.read_u16() / 65535)
+    if len(window) == 20:                      # 20 samples = 0.4 s at 50 Hz
+        mean = sum(window) / 20
+        std = math.sqrt(sum((v - mean) ** 2 for v in window) / 20)
+        score = 1 / (1 + math.exp(-(W * std + B)))
+        led.value(score > 0.5)
+        print("std", round(std, 3), "P(shake)", round(score, 2))
+        window = []
+    time.sleep_ms(20)`}
+/>
+
+Run it with the knob still, then tick "turn it slowly back and forth": the variation (std) of the window rises and the LED turns on.
+
+## Try it live: the memory budget
+
+<MemoryBudgetLab />
+
+<BreakIt title="Feature mismatch">
+
+Train with features computed on windows of 50 samples but run the device with 20-sample windows (as above): the std values differ systematically and the model's threshold no longer fits. Also in the TinyML lab, choose the Arduino Uno target: 2 KB of RAM can't even hold the float weights. Device constraints shape the model from day one.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Main reason to run inference on the microcontroller instead of streaming raw data?"
+  options={["Microcontrollers are faster than servers", "Less radio, lower latency, private data", "It's easier to train", "Bigger models fit"]}
+  answer={1}
+  explain="The radio usually costs far more energy than the computation."
+/>
+
+<Quiz
+  id="q2"
+  question="Accuracy is 96% in Python but 70% on the device. First suspect?"
+  options={["The microcontroller is broken", "Preprocessing or quantization mismatch", "Too much training data", "The status LED"]}
+  answer={1}
+  explain="Test the device pipeline with the exact same recorded windows used in Python."
+/>
+
+<Innovate>
+
+Extend the gesture lab to 4 classes (add "tap": a single spike). Which extra feature would separate it? Implement it in your head first, then in the code cell with synthetic data, and check the int8 model still fits an ESP32's RAM.
+
+</Innovate>

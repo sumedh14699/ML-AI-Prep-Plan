@@ -1,0 +1,106 @@
+---
+id: capstone-edge-vision
+title: "Capstone: custom vision model on an edge device"
+track: "Track 6: Capstones"
+order: 3
+level: advanced
+tier: 3
+est_minutes: 600
+prereqs: [vision-app, transfer-learning, deployment, edge-vs-cloud]
+objectives:
+  - Collect and label your own image dataset
+  - Fine-tune a model and deploy it to a Raspberry Pi (or run it on a laptop webcam)
+  - Measure accuracy and latency on the real device
+---
+
+## 1. Goal
+
+Recognize something useful in your environment (ripe vs unripe tomatoes, leaf disease, a parcel at the door, a tool on a workbench) with a model running on an edge device. Starter: `labs/vision-yolo/`.
+
+<Diagram
+  title="Project pipeline"
+  height={240}
+  steps={[
+    { text: "Define classes and the decision the model drives. Write down what 'good enough' means (e.g. 90% recall at 5 fps).", active: ["def"] },
+    { text: "Collect 100–300 images per class in the real conditions: different light, angles, backgrounds.", active: ["def", "data"] },
+    { text: "Label (classification folders or detection boxes in Label Studio); split train/val/test by capture session.", active: ["data", "label"] },
+    { text: "Fine-tune a pretrained model (MobileNet/EfficientNet for classification, YOLO-nano for detection) with augmentation.", active: ["label", "train"] },
+    { text: "Export to ONNX/TFLite, quantize, deploy to the Pi, measure accuracy and fps on the device.", active: ["train", "deploy"] },
+    { text: "Error analysis: look at every failure; collect more data for those cases; repeat.", active: ["deploy", "data"] }
+  ]}
+  nodes={[
+    { id: "def", label: "Define task", x: 0, y: 60, kind: "app", detail: "" },
+    { id: "data", label: "Collect images", x: 170, y: 60, kind: "data", detail: "" },
+    { id: "label", label: "Label + split", x: 340, y: 60, kind: "data", detail: "" },
+    { id: "train", label: "Fine-tune", x: 510, y: 60, kind: "model", detail: "" },
+    { id: "deploy", label: "Export + deploy", x: 680, y: 60, kind: "hw", detail: "" }
+  ]}
+  edges={[["def", "data"], ["data", "label"], ["label", "train"], ["train", "deploy"], ["deploy", "data", "iterate"]]}
+/>
+
+## 2. Prototype the idea in the browser
+
+Before collecting hundreds of photos, test whether your classes are visually distinct with a few webcam examples:
+
+<WebcamClassifierLab />
+
+<FormulaLab
+  title="Will it be fast enough on the Pi?"
+  inputs={[
+    { id: "gflops", label: "Model cost per image (GFLOPs)", min: 0.05, max: 10, value: 0.6, log: true },
+    { id: "dev", label: "Device", options: [{ label: "Raspberry Pi 4 CPU (~10 GFLOP/s effective)", value: 10 }, { label: "Raspberry Pi 5 CPU (~25)", value: 25 }, { label: "Pi 5 + AI accelerator (~2000)", value: 2000 }, { label: "Laptop CPU (~100)", value: 100 }], value: 25 },
+    { id: "need", label: "Required frames per second", min: 0.5, max: 30, value: 5, log: true }
+  ]}
+  compute={(v) => {
+    const fps = v.dev / v.gflops;
+    return { outputs: [{ label: "Estimated fps", value: fps, digits: 1, tone: fps >= v.need ? "ok" : "bad" }, { label: "Latency per frame", value: 1000 / fps, unit: "ms" }], note: "MobileNetV3-small ≈ 0.12 GFLOPs (0.06 GMACs), YOLOv8n at 640 px ≈ 8.7 GFLOPs (lower resolution helps a lot). Rough effective throughput; measure on your device." };
+  }}
+/>
+
+<ChecklistLab
+  id="milestones"
+  title="Milestones"
+  tag="Capstone"
+  items={[
+    "M1: Task, classes and success criteria written down",
+    "M2: Dataset collected with varied conditions; split by session",
+    "M3: Baseline: frozen pretrained backbone + linear head",
+    "M4: Fine-tuned model with augmentation; validation metrics logged",
+    "M5: Exported (ONNX/TFLite), quantized; accuracy re-checked",
+    "M6: Running on the device; fps and power measured",
+    "M7: Error analysis gallery of failures and the fixes tried",
+    "M8: Integrated: MQTT event or HTTP call when the class is detected"
+  ]}
+/>
+
+## Try it live: the frame budget
+
+<FpsBudgetLab />
+
+<BreakIt title="Leaky split">
+
+Take 300 photos in 3 sessions, shuffle randomly into train/test: near-identical consecutive shots land on both sides and the test accuracy looks perfect. Split by session instead, and accuracy drops to the honest number. Then try your model under a different lamp: domain shift is the most common real-world failure.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Validation accuracy is 99% but the deployed camera does badly. First thing to check?"
+  options={["Increase the number of epochs", "Whether deployment images match training", "Switch the optimizer", "Use a bigger model"]}
+  answer={1}
+  explain="Distribution shift and leaky splits explain most lab-vs-field gaps."
+/>
+
+<Quiz
+  id="q2"
+  question="The Pi achieves 2 fps but you need 5. Reasonable fixes?"
+  options={["None; 2 fps is the limit", "Lower resolution, smaller model, int8", "Collect more training data", "Raise the learning rate"]}
+  answer={1}
+  explain="Use the calculator to see how far each option gets you."
+/>
+
+<Innovate>
+
+Add an LLM layer: when the camera detects an event, send the label and timestamp to a local LLM that writes a daily summary ("Tomatoes ripening on plant 2; 3 new ripe since yesterday"). Keep the images on the device.
+
+</Innovate>

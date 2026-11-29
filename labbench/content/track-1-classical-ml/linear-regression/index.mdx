@@ -1,0 +1,129 @@
+---
+id: linear-regression
+title: Linear regression
+track: "Track 1: Classical ML"
+order: 3
+level: beginner
+tier: 1
+est_minutes: 30
+prereqs: [ml-pipeline, derivatives]
+objectives:
+  - Explain what a regression model learns and what "error" means
+  - Fit a line by hand, then let the computer find the best one
+  - Explain how gradient descent finds the same answer step by step
+  - Spot when a straight line is the wrong tool
+---
+
+## 1. The intuition
+
+You have pairs of numbers, for example hours studied and exam score. You want a rule that predicts the score from the hours. The simplest rule is a straight line:
+
+**prediction = m × x + b**
+
+`m` (slope) says how much the prediction changes per unit of `x`. `b` (intercept) is the prediction when `x` is zero. Learning means choosing `m` and `b` so the line sits as close to the data as possible.
+
+<Diagram
+  title="The learning loop"
+  height={200}
+  nodes={[
+    { id: "d", label: "Data (x, y)", x: 0, y: 60, kind: "data", detail: "Examples with known answers. Each example is one dot on the chart." },
+    { id: "m", label: "Model: m·x + b", x: 200, y: 60, kind: "model", detail: "A line with two knobs, m and b. Different knob settings give different predictions." },
+    { id: "l", label: "Loss: mean squared error", x: 420, y: 60, kind: "loss", detail: "For each point, take the gap between prediction and truth, square it, then average. Squaring makes big misses count much more." },
+    { id: "u", label: "Update m and b", x: 420, y: 150, kind: "model", detail: "Nudge the knobs in the direction that lowers the loss. Repeat. This is training." },
+  ]}
+  edges={[["d", "m"], ["m", "l"], ["l", "u"], ["u", "m"]]}
+/>
+
+## 2. Play with it
+
+Drag the sliders to fit the line yourself. Watch the error number fall as the line gets closer. Then press "Snap to best fit" and compare with your own attempt.
+
+<LinearRegressionLab />
+
+<Callout kind="deeper" title="The math of the best line">
+
+For squared error, the best line has a closed form. With the averages of x and y written as x̄ and ȳ:
+
+m = Σ(x − x̄)(y − ȳ) / Σ(x − x̄)²  and  b = ȳ − m·x̄
+
+The playground uses exactly this formula for "Best possible". It exists only for simple models like this one. Bigger models use gradient descent, which you will see next.
+
+</Callout>
+
+## 3. The same thing in code
+
+This runs real Python (NumPy) in your browser. The first run downloads the Python runtime once, which needs internet.
+
+<CodeCell
+  title="Fit a line two ways"
+  code={`import numpy as np
+
+rng = np.random.default_rng(42)
+x = np.linspace(0, 10, 30)
+y = 2 * x + 1 + rng.normal(0, 1.5, size=30)   # true line: m=2, b=1, plus noise
+
+# Way 1: closed form
+m = ((x - x.mean()) * (y - y.mean())).sum() / ((x - x.mean()) ** 2).sum()
+b = y.mean() - m * x.mean()
+print("closed form: m=%.3f b=%.3f" % (m, b))
+
+# Way 2: gradient descent
+m2, b2, lr = 0.0, 0.0, 0.01
+for step in range(2000):
+    err = (m2 * x + b2) - y
+    m2 -= lr * 2 * (err * x).mean()   # slope of the loss with respect to m
+    b2 -= lr * 2 * err.mean()         # slope of the loss with respect to b
+    if step % 500 == 0:
+        print("step %4d  loss=%.3f" % (step, (err ** 2).mean()))
+print("gradient descent: m=%.3f b=%.3f" % (m2, b2))
+`}
+/>
+
+Both ways land on nearly the same line. Gradient descent is the engine behind neural networks too, so this small loop is worth understanding.
+
+## 4. Real example
+
+Think of predicting house price from floor area. A line says "each extra square meter adds a fixed amount". That is a reasonable first model, easy to explain, fast to train and a useful baseline. Always build the simple baseline first. If a fancy model cannot beat it, the fancy model is not helping.
+
+## 5. When to use it, and when not to
+
+| Use linear regression when | Avoid or upgrade when |
+|---|---|
+| The relationship is roughly a straight line | The pattern curves (try polynomial features or trees) |
+| You need an explainable model | There are extreme outliers (try a robust loss) |
+| Data is small | Inputs are images, text or audio (use deep learning) |
+| You need a fast baseline | You must predict far outside the range of your data |
+
+## Try it live: the loss surface
+
+<LossSurfaceLab />
+
+<BreakIt title="Make the line lie to you">
+
+1. In the playground, tick **Add one outlier** and press **Snap to best fit**. One point drags the line away from the other 30. Squared error punishes a big miss so heavily that the line bends toward it.
+2. Raise **Noise** to the maximum. The best possible error stays high. No model can remove noise that is in the data itself.
+3. In the code cell, change `y = 2 * x + 1 + ...` to `y = x ** 2 + ...` and run it. The line fits badly because the real pattern is a curve. The loss stops improving, which tells you the model is too simple.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The training loss stops falling and stays high. The data clearly curves. What is the most likely cause?"
+  options={["The learning rate is too small", "A line is too simple", "There is too much data", "The model is overfitting"]}
+  answer={1}
+  explain="High error that does not improve on curved data means the model cannot represent the pattern (underfitting). Add features or use a more flexible model."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does one outlier pull a mean-squared-error line so strongly?"
+  options={["Outliers are always correct", "Squaring magnifies large misses", "The line must pass through every point", "Gradient descent ignores small errors"]}
+  answer={1}
+  explain="Squaring turns a miss of 10 into 100, so the fit works hard to reduce that single point. Losses such as absolute error or Huber loss reduce this effect."
+/>
+
+<Innovate>
+
+Replace squared error with **absolute error** (the average of |prediction − truth|) in the gradient descent loop. The gradient becomes the sign of the error instead of the error. Run it on data with an outlier and compare the two lines. Write down which loss is more robust and why. This is the first step of designing your own loss function, which later lessons build on.
+
+</Innovate>

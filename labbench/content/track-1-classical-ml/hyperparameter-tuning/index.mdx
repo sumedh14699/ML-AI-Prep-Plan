@@ -1,0 +1,87 @@
+---
+id: hyperparameter-tuning
+title: Hyperparameter tuning
+track: "Track 1: Classical ML"
+order: 18
+level: intermediate
+tier: 1
+est_minutes: 30
+prereqs: [cross-validation, gradient-boosting]
+objectives:
+  - Distinguish parameters (learned) from hyperparameters (chosen)
+  - Compare grid, random and Bayesian search
+  - Tune without overfitting the validation set
+---
+
+## 1. The knobs you set before training
+
+Learning rate, tree depth, k, regularization strength: these hyperparameters shape *how* a model learns. Tuning them is a search problem where each evaluation costs a full training run.
+
+<TuningLab />
+
+<Diagram
+  title="Search strategies"
+  height={200}
+  nodes={[
+    { id: "g", label: "Grid search", x: 0, y: 60, kind: "model", detail: "Every combination of a few values. Simple, but wastes runs on unimportant hyperparameters and explodes with dimensions." },
+    { id: "r", label: "Random search", x: 220, y: 60, kind: "model", detail: "Random combinations. Tries many more distinct values of each important hyperparameter for the same budget. A strong default." },
+    { id: "b", label: "Bayesian / TPE (Optuna)", x: 440, y: 60, kind: "model", detail: "Builds a model of score vs settings and picks promising points next. Best when each run is expensive." },
+    { id: "s", label: "Successive halving", x: 660, y: 60, kind: "model", detail: "Start many configs cheaply (few epochs/rows), keep the best, give them more budget (Hyperband)." }
+  ]}
+  edges={[["g","r","sample instead of enumerate"],["r","b","learn from past trials"],["b","s","stop bad trials early"]]}
+/>
+
+<CodeCell
+  title="Random search with cross-validation"
+  code={`import numpy as np
+from scipy.stats import loguniform, randint
+from sklearn.datasets import make_classification
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.model_selection import RandomizedSearchCV, train_test_split
+X, y = make_classification(2000, n_features=20, n_informative=6, random_state=0)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, random_state=0)
+search = RandomizedSearchCV(
+    HistGradientBoostingClassifier(random_state=0),
+    {"learning_rate": loguniform(1e-3, 0.5), "max_depth": randint(2, 10), "l2_regularization": loguniform(1e-4, 10)},
+    n_iter=15, cv=3, random_state=0, n_jobs=1)
+search.fit(X_tr, y_tr)
+print("best CV score:", round(search.best_score_, 3))
+print("best params:", {k: (round(v, 4) if isinstance(v, float) else v) for k, v in search.best_params_.items()})
+print("held-out test score:", round(search.score(X_te, y_te), 3))`}
+/>
+
+<Callout kind="tip" title="Search on a log scale">
+Learning rates and regularization strengths matter by orders of magnitude: 0.001, 0.01, 0.1. Sample them log-uniformly, as above.
+</Callout>
+
+## Try it live: grid versus random
+
+<RandomSearchLab />
+
+<BreakIt title="Overfit the validation set">
+
+Run hundreds of configurations and pick the single best validation score: by luck, some configurations score high on *that* validation data. The test score then disappoints. With small data use nested cross-validation, and always confirm the winner on a test set you haven't used for choices.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which is a hyperparameter?"
+  options={["A weight in a neural network", "The learning rate", "A tree's leaf values", "A regression coefficient"]}
+  answer={1}
+  explain="Weights, leaf values and coefficients are learned. The learning rate is chosen before training."
+/>
+
+<Quiz
+  id="q2"
+  question="With a budget of 16 runs and one important hyperparameter out of two, random search beats grid search because…"
+  options={["It is deterministic", "It tries more distinct values", "It uses less memory", "It doesn't need cross-validation"]}
+  answer={1}
+  explain="A 4×4 grid only tests 4 learning rates; random sampling spreads all 16 across that axis."
+/>
+
+<Innovate>
+
+Write a tiny successive-halving tuner yourself: sample 16 random configs, train each on 25% of the data, keep the top 4, retrain on 100%, keep the best. Compare its time and result to RandomizedSearchCV with 16 iterations.
+
+</Innovate>

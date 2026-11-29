@@ -1,0 +1,91 @@
+---
+id: ablations
+title: "Ablation studies: finding what really matters"
+track: "Track 3: Training Craft & Innovation"
+order: 9
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [experiment-tracking]
+objectives:
+  - Design experiments that change one thing at a time
+  - Use multiple seeds and baselines to make fair claims
+  - Keep a hypothesis log that turns tinkering into knowledge
+---
+
+## 1. Remove parts, measure the loss
+
+An **ablation** removes or changes one component of a system and measures the effect. It answers "which of my five tricks actually helped?" and is the backbone of every good ML paper and every good engineering decision.
+
+<Diagram
+  title="The ablation loop"
+  height={200}
+  steps={[
+    { text: "Write a hypothesis before running: 'x² features are what make circles solvable'.", active: ["h"] },
+    { text: "Fix everything else: data, split, seeds, budget.", active: ["h", "fix"] },
+    { text: "Change exactly one thing, and run several seeds for both versions.", active: ["fix", "run"] },
+    { text: "Compare mean ± std. Record the result whether it supports the hypothesis or not.", active: ["run", "log"] }
+  ]}
+  nodes={[
+    { id: "h", label: "Hypothesis", x: 0, y: 60, kind: "app", detail: "Specific and falsifiable." },
+    { id: "fix", label: "Control variables", x: 180, y: 60, kind: "data", detail: "Same data, seeds, epochs." },
+    { id: "run", label: "Run A vs B × seeds", x: 360, y: 60, kind: "model", detail: "At least 3 seeds each." },
+    { id: "log", label: "Log + conclude", x: 540, y: 60, kind: "loss", detail: "Supported / rejected / unclear." }
+  ]}
+  edges={[["h", "fix"], ["fix", "run"], ["run", "log"]]}
+/>
+
+<AblationLab />
+
+<CodeCell
+  title="A full ablation table with seeds"
+  code={`import numpy as np
+from sklearn.datasets import make_circles
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler, PolynomialFeatures
+from sklearn.pipeline import make_pipeline
+from sklearn.model_selection import train_test_split
+def score(scale, poly, wide, seed):
+    X, y = make_circles(600, noise=0.12, factor=0.5, random_state=seed)
+    X_tr, X_te, y_tr, y_te = train_test_split(X * 10, y, random_state=seed)
+    steps = ([PolynomialFeatures(2)] if poly else []) + ([StandardScaler()] if scale else [])
+    m = make_pipeline(*steps, MLPClassifier(hidden_layer_sizes=(16 if wide else 3,), max_iter=300, random_state=seed))
+    return m.fit(X_tr, y_tr).score(X_te, y_te)
+full = dict(scale=True, poly=True, wide=True)
+print(f"{'variant':24s} mean ± std over 5 seeds")
+for name, cfg in [("full system", full), ("- scaling", {**full, "scale": False}), ("- polynomial features", {**full, "poly": False}), ("- wide hidden layer", {**full, "wide": False}), ("baseline (none)", dict(scale=False, poly=False, wide=False))]:
+    s = [score(**cfg, seed=k) for k in range(5)]
+    print(f"{name:24s} {np.mean(s):.3f} ± {np.std(s):.3f}")`}
+/>
+
+## Try it live: reading an ablation table
+
+<AblationTableLab />
+
+<BreakIt title="Fool yourself">
+
+Run each variant with a single seed and pick the comparison that tells the story you wanted. With one seed, "- wide hidden layer" can look better or worse than the full system by luck. Now run 5 seeds and see which conclusions survive. Changing two things at once ("added scaling AND polynomial features: +12%!") hides which one mattered.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="You add three tricks at once and accuracy improves 4%. What should you do before claiming all three help?"
+  options={["Nothing, just publish the result", "Ablate each trick separately", "Add a fourth trick to be sure", "Use only a bigger test set"]}
+  answer={1}
+  explain="Often one trick does all the work and the others add complexity for nothing."
+/>
+
+<Quiz
+  id="q2"
+  question="Why write the hypothesis before running the experiment?"
+  options={["It is a legal requirement", "It prevents hindsight spin", "It makes code faster", "It replaces evaluation"]}
+  answer={1}
+  explain="Pre-stating the prediction keeps you honest, and rejected hypotheses are knowledge too."
+/>
+
+<Innovate>
+
+Pick any playground in this platform, form a hypothesis about one setting, and run a proper 3-seed ablation. Record it in the log above. Do this five times and you'll have a personal notebook of verified ML intuitions.
+
+</Innovate>

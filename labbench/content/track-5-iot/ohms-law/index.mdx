@@ -1,0 +1,104 @@
+---
+id: ohms-law
+title: "Voltage, current, resistance and Ohm's law"
+track: "Track 5: IoT"
+order: 2
+level: beginner
+tier: 1
+est_minutes: 30
+prereqs: [materials-semiconductors]
+objectives:
+  - Explain voltage, current, resistance and power with a mental model
+  - Calculate with V = I·R and P = V·I
+  - Know safe current and power limits for small components
+---
+
+## 1. The water analogy
+
+<ThreeWays
+  eli5={<p>Voltage is water pressure, current is how much water flows per second, and resistance is how narrow the pipe is. More pressure or a wider pipe → more flow.</p>}
+  practitioner={<p>Voltage (V, volts) is the energy per unit charge between two points. Current (I, amperes) is charge flow rate. Resistance (R, ohms) opposes flow. A 3.3 V microcontroller pin can safely source roughly 10–20 mA; exceeding limits damages it.</p>}
+  math={<p>V = I·R. Power P = V·I = I²R = V²/R (watts). Energy = P·t (joules or watt-hours). Battery capacity in mAh × voltage = energy, e.g. 1000 mAh × 3.7 V = 3.7 Wh.</p>}
+/>
+
+<Diagram
+  title="A complete circuit"
+  height={200}
+  steps={[
+    { text: "The battery creates a voltage: a 'pressure' difference between its + and − terminals.", active: ["bat"] },
+    { text: "Current flows out of +, through the wire, into the resistor. (Electrons actually drift the other way; we use 'conventional current' from + to −.)", active: ["bat", "w1", "r"] },
+    { text: "The resistor limits the current and turns electrical energy into heat: P = V·I.", active: ["r"] },
+    { text: "Current returns to the − terminal. No closed loop, no current: a switch simply breaks the loop.", active: ["r", "w2", "bat"] }
+  ]}
+  nodes={[
+    { id: "bat", label: "Battery (V)", x: 0, y: 60, kind: "hw", detail: "Source of voltage, e.g. 3.3 V or 5 V." },
+    { id: "w1", label: "Wire", x: 200, y: 0, kind: "other", detail: "Near-zero resistance." },
+    { id: "r", label: "Resistor (R)", x: 400, y: 60, kind: "hw", detail: "Sets the current: I = V / R." },
+    { id: "w2", label: "Return wire", x: 200, y: 120, kind: "other", detail: "Back to the − terminal (ground)." }
+  ]}
+  edges={[["bat", "w1"], ["w1", "r"], ["r", "w2"], ["w2", "bat"]]}
+/>
+
+<CircuitLab mode="Ohm's law" />
+
+<FormulaLab
+  title="Ohm's law calculator: give any two, get the rest"
+  inputs={[
+    { id: "v", label: "Voltage", min: 0.5, max: 24, step: 0.1, value: 3.3, unit: "V" },
+    { id: "r", label: "Resistance", min: 1, max: 1000000, value: 220, log: true, unit: "Ω" }
+  ]}
+  compute={(v) => {
+    const i = v.v / v.r;
+    const p = v.v * i;
+    return {
+      outputs: [
+        { label: "Current", value: i * 1000, unit: "mA", tone: i > 0.02 ? "warn" : "ok" },
+        { label: "Power in the resistor", value: p * 1000, unit: "mW", tone: p > 0.25 ? "bad" : "ok" }
+      ],
+      plot: { series: [{ name: "current vs voltage (this resistor)", pts: Array.from({ length: 50 }, (_, k) => [k * 0.5, (k * 0.5 / v.r) * 1000]) }], xLabel: "volts", yLabel: "mA", vLines: [{ x: v.v, label: "you" }] },
+      warn: p > 0.25 ? "Above 250 mW: a standard ¼ W resistor overheats." : i > 0.02 ? "Above ~20 mA: too much for a microcontroller pin or a small LED." : undefined
+    };
+  }}
+/>
+
+<CodeCell
+  title="Quick electrical arithmetic in Python"
+  code={`V = 3.3            # volts (ESP32 logic level)
+for R in [100, 220, 1_000, 10_000]:
+    I = V / R
+    print(f"R = {R:>6} Ω  ->  I = {I*1000:6.2f} mA   P = {V*I*1000:6.1f} mW")
+battery_mAh, avg_mA = 2000, 12
+print(f"A {battery_mAh} mAh battery at {avg_mA} mA lasts about {battery_mAh/avg_mA:.0f} hours")`}
+/>
+
+## Try it live: loading a divider
+
+<LoadedDividerLab />
+
+<BreakIt title="Short circuit">
+
+In the circuit lab set R to its minimum (10 Ω) at 12 V: 1.2 A and 14 W. In real life that resistor would smoke, the battery would heat up, and wires could melt. A wire straight across a battery (near 0 Ω) is a short circuit: never do it, especially with lithium batteries.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A 5 V supply drives 25 mA through a resistor. What resistance?"
+  options={["125 Ω", "200 Ω", "5 Ω", "0.2 Ω"]}
+  answer={1}
+  explain="R = V / I = 5 / 0.025 = 200 Ω."
+/>
+
+<Quiz
+  id="q2"
+  question="Doubling the current through a fixed resistor multiplies its heat (power) by…"
+  options={["2", "4", "1", "0.5"]}
+  answer={1}
+  explain="P = I²R: double I → 4× power."
+/>
+
+<Innovate>
+
+Estimate how long your phone battery (look up its mAh) would last if the phone used a constant 300 mA. Then think about why IoT devices sleep most of the time; you'll calculate this properly in the power-budget lesson.
+
+</Innovate>

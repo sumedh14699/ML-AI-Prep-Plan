@@ -1,0 +1,131 @@
+---
+id: python-basics
+title: Python in 30 minutes
+track: "Track 0: Foundations"
+order: 1
+level: beginner
+tier: 1
+est_minutes: 30
+objectives:
+  - Read and write variables, lists, dictionaries, loops and functions
+  - Understand why ML code is written in Python
+  - Run and modify Python directly in this page
+---
+
+## 1. Why Python?
+
+Python is the glue language of AI. The heavy maths runs in fast C/C++/CUDA libraries (NumPy, PyTorch), and Python gives you a short, readable way to drive them. You only need a small core of the language to start.
+
+<Diagram
+  title="How a Python ML script actually runs"
+  height={200}
+  nodes={[
+    { id: "you", label: "Your Python code", x: 0, y: 60, kind: "app", detail: "Short, readable instructions: load data, build a model, train it." },
+    { id: "py", label: "Python interpreter", x: 210, y: 60, kind: "other", detail: "Reads your code line by line. Slow for big loops, so it hands the heavy work to libraries." },
+    { id: "lib", label: "NumPy / PyTorch", x: 420, y: 0, kind: "model", detail: "Libraries written in C, C++ and CUDA. They do millions of multiplications per millisecond." },
+    { id: "hw", label: "CPU / GPU", x: 420, y: 120, kind: "hw", detail: "The hardware that does the arithmetic. GPUs run thousands of multiplications in parallel." }
+  ]}
+  edges={[["you", "py"], ["py", "lib"], ["lib", "hw"]]}
+/>
+
+## 2. The core, by example
+
+Each cell below runs real Python in your browser (the first run downloads the runtime once). Change things and run again.
+
+<CodeCell
+  title="Values, lists and dictionaries"
+  code={`temperature = 21.5          # a number (float)
+city = "Pune"                # text (str)
+readings = [20.1, 21.5, 22.8, 19.9]   # a list
+sensor = {"id": 7, "room": "kitchen", "ok": True}  # a dictionary
+
+print(city, temperature)
+print("first reading:", readings[0], "last:", readings[-1])
+print("how many:", len(readings))
+print("room:", sensor["room"])
+readings.append(23.4)
+print("after append:", readings)`}
+/>
+
+<CodeCell
+  title="Loops, conditions and functions"
+  predict="How many readings are above 21?"
+  code={`readings = [20.1, 21.5, 22.8, 19.9, 23.4]
+
+def celsius_to_f(c):
+    return c * 9 / 5 + 32
+
+count = 0
+for r in readings:
+    if r > 21:
+        count += 1
+        print(r, "C is", round(celsius_to_f(r), 1), "F")
+print("above 21:", count)
+
+# the same thing in one line (a list comprehension)
+hot = [r for r in readings if r > 21]
+print(hot)`}
+/>
+
+<Callout kind="tip" title="Indentation matters">
+Python uses indentation (4 spaces) instead of curly braces to mark blocks. A misaligned line is the most common beginner error.
+</Callout>
+
+## 3. Why we will not loop over big data
+
+Python loops are slow. Compare a loop with NumPy doing the same work in compiled code:
+
+<CodeCell
+  title="Loop vs vectorized"
+  code={`import time
+import numpy as np
+
+xs = list(range(1_000_000))
+t = time.time()
+total = 0
+for x in xs:
+    total += x * x
+print("python loop:", round(time.time() - t, 3), "s")
+
+a = np.arange(1_000_000, dtype=np.int64)
+t = time.time()
+total2 = int((a * a).sum())
+print("numpy:      ", round(time.time() - t, 4), "s")
+print("same answer:", total == total2)`}
+/>
+
+## Try it live: watch Python run
+
+<TraceLab />
+
+<BreakIt title="Read the error messages">
+
+1. In the first cell, change `readings[0]` to `readings[10]` and run. Read the last line of the error: `IndexError` tells you exactly what went wrong.
+2. Remove the indentation before `return` in the function and run. `IndentationError`.
+3. Write `print(city + temperature)`. `TypeError`: you cannot add text and a number. Fix it with `str(temperature)`.
+
+Error messages are your friend: read the last line first.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What does readings[-1] give you?"
+  options={["The first item", "The last item", "An error", "The length"]}
+  answer={1}
+  explain="Negative indexes count from the end. -1 is the last item, -2 the one before."
+/>
+
+<Quiz
+  id="q2"
+  question="Why is NumPy so much faster than a Python for-loop for maths on big arrays?"
+  options={["It uses a different language syntax", "It runs loops in compiled code", "It skips some numbers", "It uses the internet"]}
+  answer={1}
+  explain="NumPy runs the loop in optimized compiled code (often using SIMD instructions), avoiding Python's per-item overhead. This idea, called vectorization, is everywhere in ML."
+/>
+
+<Innovate>
+
+Write a function `summary(values)` that returns a dictionary with the minimum, maximum and average of a list. Then call it on the readings. You have just written your first data-analysis helper.
+
+</Innovate>

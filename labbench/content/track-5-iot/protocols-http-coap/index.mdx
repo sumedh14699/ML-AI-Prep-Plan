@@ -1,0 +1,100 @@
+---
+id: protocols-http-coap
+title: "HTTP, WebSockets, CoAP: picking an application protocol"
+track: "Track 5: IoT"
+order: 18
+level: intermediate
+tier: 2
+est_minutes: 30
+prereqs: [mqtt]
+objectives:
+  - Compare request/response (HTTP, CoAP) with publish/subscribe (MQTT) and streaming (WebSockets)
+  - Call a REST API from a device and serve one from a PC
+  - Choose a protocol by message pattern, power and infrastructure
+---
+
+## 1. Different conversations need different protocols
+
+<Diagram
+  title="Message patterns"
+  height={240}
+  nodes={[
+    { id: "http", label: "HTTP (REST)", x: 0, y: 0, kind: "net", detail: "Client asks, server answers. Universal, firewall-friendly, verbose headers. Good for occasional uploads and configuration APIs." },
+    { id: "ws", label: "WebSockets", x: 250, y: 0, kind: "net", detail: "One long-lived two-way connection. Good for live dashboards in browsers." },
+    { id: "mqtt", label: "MQTT", x: 500, y: 0, kind: "net", detail: "Publish/subscribe via a broker. Best for many devices streaming telemetry and receiving commands." },
+    { id: "coap", label: "CoAP", x: 120, y: 120, kind: "net", detail: "HTTP-like verbs over UDP with 4-byte headers. For very constrained devices and mesh networks (Thread)." },
+    { id: "ble", label: "BLE GATT", x: 380, y: 120, kind: "net", detail: "Characteristics you read/write/subscribe to from a phone." }
+  ]}
+  edges={[["http","ws","upgrade to live"],["ws","mqtt","brokered, many clients"],["http","coap","same idea, tiny devices"],["coap","ble","local, short range"]]}
+/>
+
+Try sending a request to the LabBench server (start it with `scripts\server.ps1`) or to Ollama:
+
+<ApiLab />
+
+<CompareLab
+  title="Choosing"
+  columns={["Need", "Use", "Why"]}
+  rows={[
+    ["Device uploads a reading every 10 min", "HTTP POST or MQTT", "HTTP is simplest if a web API already exists"],
+    ["Hundreds of devices stream data, many consumers", "MQTT", "Broker fans out; consumers come and go"],
+    ["Send commands to devices behind home routers", "MQTT", "Devices keep an outbound connection; no port forwarding"],
+    ["Live chart in a browser", "WebSockets (or MQTT over WebSockets)", "Server pushes updates instantly"],
+    ["Coin-cell device on a Thread mesh", "CoAP", "Tiny UDP messages, no TCP state"],
+    ["Phone app configures a gadget", "BLE GATT", "No Wi-Fi needed for setup"]
+  ]}
+/>
+
+<CodeCell
+  title="A device-facing REST endpoint and a client, in one file (local server)"
+  runtime="server"
+  code={`from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+app = FastAPI(); readings = []
+class Reading(BaseModel):
+    device: str
+    temperature: float
+    soil: int
+@app.post("/api/readings")
+def add(r: Reading):
+    readings.append(r.model_dump()); return {"ok": True, "count": len(readings)}
+@app.get("/api/readings/latest")
+def latest(): return readings[-1] if readings else {}
+c = TestClient(app)
+print(c.post("/api/readings", json={"device": "zone1", "temperature": 23.1, "soil": 38}).json())
+print(c.get("/api/readings/latest").json())
+# MicroPython side:  import urequests; urequests.post("http://192.168.1.10:8000/api/readings", json={...})`}
+/>
+
+## Try it live: bytes on the wire
+
+<ProtocolOverheadLab />
+
+<BreakIt title="Polling the server to death">
+
+A dashboard that asks `GET /latest` every 100 ms from 50 browsers makes 500 requests per second, almost all returning unchanged data. Switch to push (WebSockets/MQTT) and the server sends only when something changes. Similarly, a battery device polling for commands over HTTP keeps its radio awake; MQTT's persistent connection or a scheduled check is far cheaper.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="How do you send a command to a device behind a home router without opening ports?"
+  options={["HTTP request from the cloud to the device", "The device keeps an outbound MQTT link", "Email", "It's impossible"]}
+  answer={1}
+  explain="Outbound connections pass through NAT; the broker pushes commands down them."
+/>
+
+<Quiz
+  id="q2"
+  question="CoAP runs over UDP. A consequence is…"
+  options={["It can't send data at all", "No setup, but reliability is up to CoAP", "It needs TCP anyway", "It is only usable from browsers"]}
+  answer={1}
+  explain="That makes it suitable for constrained, lossy networks."
+/>
+
+<Innovate>
+
+Extend the REST example with `POST /api/commands/{device}` and a `GET` the device can poll every 5 minutes. Then redesign it with MQTT topics instead. Which version would you choose for 3 devices? For 3,000?
+
+</Innovate>

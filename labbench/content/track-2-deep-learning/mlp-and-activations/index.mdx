@@ -1,0 +1,108 @@
+---
+id: mlp-and-activations
+title: Multi-layer networks and activation functions
+track: "Track 2: Deep Learning"
+order: 2
+level: beginner
+tier: 1
+est_minutes: 40
+prereqs: [perceptron]
+objectives:
+  - Build intuition for how hidden layers compose simple features into complex ones
+  - Compare ReLU, tanh, sigmoid and GELU, and their gradients
+  - Train networks of different shapes in a live playground
+---
+
+## 1. Layers build features out of features
+
+Each hidden neuron draws one simple boundary. The next layer combines those into shapes; the next combines shapes into more complex regions. That is "deep" learning.
+
+<NNPlayground dataset="circles" />
+
+Try these in order:
+
+1. **circles**, inputs x and y only, **0 hidden layers** (press "− layer" twice): stuck near 50%.
+2. Add one hidden layer of 3 neurons: it solves it. Look at each neuron's little picture: each is one straight boundary; together they enclose the circle.
+3. **spiral**: you need more neurons and layers. Watch the deeper neurons respond to curvier regions.
+
+## 2. Activation functions
+
+<FunctionPlotLab
+  title="Activations and their slopes"
+  fns={[
+    { name: "ReLU", f: (x) => Math.max(0, x) },
+    { name: "sigmoid", f: (x) => 1 / (1 + Math.exp(-x)) },
+    { name: "tanh", f: (x) => Math.tanh(x) },
+    { name: "GELU", f: (x) => 0.5 * x * (1 + Math.tanh(0.7978845608 * (x + 0.044715 * x ** 3))) },
+    { name: "leaky ReLU", f: (x) => (x > 0 ? x : 0.05 * x) }
+  ]}
+  domain={[-5, 5]}
+  yDomain={[-1.5, 5]}
+/>
+
+<Diagram
+  title="Choosing an activation"
+  height={190}
+  nodes={[
+    { id: "relu", label: "ReLU (default for hidden layers)", x: 0, y: 60, kind: "model", detail: "Cheap, doesn't saturate for positive inputs, so gradients flow. Risk: 'dead' neurons stuck at 0." },
+    { id: "gelu", label: "GELU / SiLU (transformers)", x: 260, y: 60, kind: "model", detail: "Smooth versions of ReLU used in modern LLMs and vision transformers." },
+    { id: "sig", label: "sigmoid / softmax (outputs)", x: 520, y: 60, kind: "model", detail: "Turn scores into probabilities at the output. Avoid in deep hidden layers: they saturate and gradients vanish." }
+  ]}
+  edges={[["relu","gelu","smoother"],["gelu","sig","outputs only"]]}
+/>
+
+<CodeCell
+  title="A two-layer network that solves XOR, from scratch"
+  code={`import numpy as np
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], float)
+y = np.array([[0], [1], [1], [0]], float)
+rng = np.random.default_rng(1)
+W1, b1 = rng.normal(0, 1, (2, 4)), np.zeros(4)
+W2, b2 = rng.normal(0, 1, (4, 1)), np.zeros(1)
+sig = lambda z: 1 / (1 + np.exp(-z))
+for step in range(3001):
+    h = np.tanh(X @ W1 + b1)            # hidden layer
+    p = sig(h @ W2 + b2)                # output
+    d2 = p - y                          # dLoss/dz for sigmoid + cross-entropy
+    d1 = (d2 @ W2.T) * (1 - h ** 2)     # backprop through tanh
+    W2 -= 0.5 * h.T @ d2;  b2 -= 0.5 * d2.sum(0)
+    W1 -= 0.5 * X.T @ d1;  b1 -= 0.5 * d1.sum(0)
+    if step % 1000 == 0:
+        loss = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+        print(f"step {step:4d} loss {loss:.4f}")
+print("predictions:", p.ravel().round(3))`}
+/>
+
+## Try it live: activations and gradients
+
+<ActivationGradLab />
+
+<BreakIt title="Kill the network">
+
+1. Set activation **linear** and use any number of layers on circles: no better than 0 layers. Stacked linear layers collapse into one linear map.
+2. Use **sigmoid** with 4 hidden layers on spiral: training crawls because sigmoid's slope is at most 0.25, and the product of many small slopes vanishes.
+3. Use **relu** with a huge learning rate: some neurons' thumbnails turn flat and stay flat. They died.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What does the universal approximation theorem say?"
+  options={["Any network learns any function quickly", "One wide layer can fit any function", "Deep networks never overfit", "ReLU is the best activation"]}
+  answer={1}
+  explain="Existence isn't learnability. In practice depth makes many functions far easier to represent with fewer neurons."
+/>
+
+<Quiz
+  id="q2"
+  question="Why is ReLU preferred over sigmoid in hidden layers?"
+  options={["It outputs probabilities directly", "Its gradient stays 1 above zero", "It is smoother near zero", "It never outputs exactly zero"]}
+  answer={1}
+  explain="Sigmoid's derivative is at most 0.25 and near 0 when saturated, which causes vanishing gradients in deep nets."
+/>
+
+<Innovate>
+
+Find the **smallest** network (fewest total neurons) that reaches 95% test accuracy on the spiral dataset in the playground, and log your best runs with "＋ Log run". Compare against adding sin features instead. Which approach is more efficient, and why?
+
+</Innovate>

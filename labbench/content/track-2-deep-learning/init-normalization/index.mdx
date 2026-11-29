@@ -1,0 +1,119 @@
+---
+id: init-normalization
+title: Initialization, normalization and residuals
+track: "Track 2: Deep Learning"
+order: 6
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [optimizers]
+objectives:
+  - Explain why activations explode or vanish with bad initialization
+  - Use Xavier/He initialization and normalization layers (BatchNorm, LayerNorm)
+  - Understand residual connections, the trick that made very deep nets trainable
+---
+
+## 1. Signals must survive the trip
+
+In a 50-layer network, each layer multiplies the signal. If each multiplies by 1.1, the output is 1.1⁵⁰ ≈ 117× bigger; by 0.9, it is 0.005×. Gradients suffer the same fate going backwards.
+
+<FormulaLab
+  title="Activation scale through depth"
+  inputs={[
+    { id: "gain", label: "Average gain per layer", min: 0.5, max: 1.5, step: 0.01, value: 1.1 },
+    { id: "depth", label: "Number of layers", min: 1, max: 100, step: 1, value: 50 }
+  ]}
+  compute={(v) => ({
+    outputs: [{ label: "Scale at the output", value: v.gain ** v.depth, tone: v.gain ** v.depth > 100 || v.gain ** v.depth < 0.01 ? "bad" : "ok" }],
+    plot: { series: [{ name: "activation scale", pts: Array.from({ length: v.depth + 1 }, (_, l) => [l, v.gain ** l]) }], xLabel: "layer", yLabel: "scale", logY: true },
+    note: "Good initialization keeps the gain near 1 at the start of training. Normalization layers keep it there during training."
+  })}
+/>
+
+<CodeCell
+  title="Watch activations die or explode with different initializations"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+x = rng.normal(size=(500, 256))
+for name, scale in [("too small (0.01)", lambda n: 0.01), ("too big (1.0)", lambda n: 1.0), ("He: sqrt(2/n)", lambda n: np.sqrt(2 / n))]:
+    h = x
+    stds = []
+    for layer in range(20):
+        W = rng.normal(0, scale(256), (256, 256))
+        h = np.maximum(0, h @ W)            # ReLU layer
+        stds.append(h.std())
+    print(f"{name:18s} std after layers 1, 5, 10, 20: {[f'{s:.2e}' for s in [stds[0], stds[4], stds[9], stds[19]]]}")`}
+/>
+
+## 2. Normalization and residual connections
+
+<Diagram
+  title="Two inventions that made depth easy"
+  height={240}
+  steps={[
+    { text: "Normalization: rescale each layer's activations to mean 0 and std 1, then let the network learn a scale and shift.", active: ["in", "norm"] },
+    { text: "BatchNorm normalizes each feature across the batch (CNNs). LayerNorm normalizes across features of each example (transformers, RNNs; works with batch size 1).", active: ["norm"] },
+    { text: "Residual connection: output = x + F(x). The layer only learns a correction to its input.", active: ["in", "f", "add"] },
+    { text: "Gradients flow straight through the '+' path, so a 100-layer ResNet trains as easily as a shallow net. Every transformer block uses this.", active: ["add", "out", "in"] }
+  ]}
+  nodes={[
+    { id: "in", label: "x", x: 0, y: 60, kind: "data", detail: "Block input." },
+    { id: "norm", label: "Norm", x: 160, y: 0, kind: "model", detail: "BatchNorm or LayerNorm." },
+    { id: "f", label: "F(x): layers", x: 320, y: 0, kind: "model", detail: "Conv/attention/MLP." },
+    { id: "add", label: "x + F(x)", x: 480, y: 60, kind: "model", detail: "Skip connection." },
+    { id: "out", label: "Output", x: 640, y: 60, kind: "data", detail: "Next block." }
+  ]}
+  edges={[["in", "norm"], ["norm", "f"], ["f", "add"], ["in", "add", "skip"], ["add", "out"]]}
+/>
+
+<CodeCell
+  title="Deep MLP with and without residuals + LayerNorm (local server, PyTorch)"
+  runtime="server"
+  code={`import torch, torch.nn as nn
+torch.manual_seed(0)
+X = torch.randn(512, 32); y = (X[:, :4].sum(1) > 0).float()
+class Block(nn.Module):
+    def __init__(self, d, residual):
+        super().__init__(); self.res = residual
+        self.f = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.ReLU()) if residual else nn.Sequential(nn.Linear(d, d), nn.Sigmoid())
+    def forward(self, x): return x + self.f(x) if self.res else self.f(x)
+for residual in [False, True]:
+    net = nn.Sequential(nn.Linear(32, 64), *[Block(64, residual) for _ in range(30)], nn.Linear(64, 1))
+    opt = torch.optim.Adam(net.parameters(), 1e-3)
+    for step in range(300):
+        loss = nn.functional.binary_cross_entropy_with_logits(net(X).squeeze(), y)
+        opt.zero_grad(); loss.backward(); opt.step()
+    print("residual+LayerNorm" if residual else "plain sigmoid    ", "final loss:", round(loss.item(), 4))`}
+/>
+
+## Try it live: signal through depth
+
+<InitDepthLab />
+
+<BreakIt title="Initialize everything to zero">
+
+Set all weights of a network to 0. Every hidden neuron computes the same thing and receives the same gradient, so they stay identical forever: 100 neurons behave like 1. Random initialization breaks this **symmetry**. Try it in the NN playground's code-free way: think about why the thumbnails would all look alike.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="He initialization uses variance 2/n_in for ReLU layers because…"
+  options={["It is simply a tradition", "ReLU zeroes half the inputs", "It makes training slower and safer", "It removes the need for bias terms"]}
+  answer={1}
+  explain="Xavier/Glorot (≈1/n) suits tanh; He (2/n) compensates for ReLU discarding negative values."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do transformers use LayerNorm rather than BatchNorm?"
+  options={["It is newer", "It normalizes per token", "It has no parameters", "BatchNorm doesn't work on GPUs"]}
+  answer={1}
+  explain="BatchNorm's statistics depend on other examples in the batch, which is awkward for sequences and generation."
+/>
+
+<Innovate>
+
+Read the ResNet idea as "learn the difference". Propose where else a residual trick helps: e.g. predict the *change* in a sensor value rather than the value itself in a forecasting model. Try it in the time-series code from Track 1 (predict y − lag1, then add lag1 back).
+
+</Innovate>

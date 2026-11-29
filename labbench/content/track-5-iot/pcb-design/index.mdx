@@ -1,0 +1,117 @@
+---
+id: pcb-design
+title: "From breadboard to PCB"
+track: "Track 5: IoT"
+order: 28
+level: intermediate
+tier: 3
+est_minutes: 40
+prereqs: [components, safety-tools]
+objectives:
+  - Follow the schematic → layout → manufacturing workflow (KiCad)
+  - Size traces for current and place decoupling capacitors
+  - Avoid the classic first-PCB mistakes
+---
+
+## 1. Why make a PCB?
+
+Breadboards are great for prototypes but unreliable (loose wires), large and noisy. A printed circuit board makes your design robust, small and repeatable, and costs only a few dollars per board from online fabricators.
+
+<Diagram
+  title="PCB workflow in KiCad (free)"
+  height={250}
+  steps={[
+    { text: "Schematic: draw components and connections; run the electrical rules check (ERC).", active: ["sch"] },
+    { text: "Assign footprints: the physical pad layout of each part (SMD 0603 resistor, ESP32 module, USB-C).", active: ["sch", "fp"] },
+    { text: "Layout: place parts (connectors at edges, decoupling caps next to power pins, antenna area free of copper), then route traces.", active: ["fp", "lay"] },
+    { text: "Design rules check (DRC) with your fabricator's limits; review in 3D.", active: ["lay", "drc"] },
+    { text: "Export Gerbers + drill files (+ BOM and placement files for assembly) and order. First boards: test power rails before fitting the microcontroller.", active: ["drc", "fab"] }
+  ]}
+  nodes={[
+    { id: "sch", label: "Schematic", x: 0, y: 60, kind: "data", detail: "The logical circuit." },
+    { id: "fp", label: "Footprints", x: 170, y: 60, kind: "data", detail: "Physical package of each part." },
+    { id: "lay", label: "Layout + routing", x: 340, y: 60, kind: "hw", detail: "Copper layers, traces, vias, ground plane." },
+    { id: "drc", label: "DRC + 3D review", x: 510, y: 60, kind: "loss", detail: "" },
+    { id: "fab", label: "Gerbers → fab", x: 680, y: 60, kind: "app", detail: "5 boards for a few dollars + shipping." }
+  ]}
+  edges={[["sch", "fp"], ["fp", "lay"], ["lay", "drc"], ["drc", "fab"]]}
+/>
+
+<FormulaLab
+  title="Trace width for a given current (IPC-2221 approximation, external layer)"
+  inputs={[
+    { id: "i", label: "Current", min: 0.05, max: 10, value: 1, log: true, unit: "A" },
+    { id: "rise", label: "Allowed temperature rise", min: 5, max: 40, step: 1, value: 10, unit: "°C" },
+    { id: "oz", label: "Copper weight", options: [{ label: "1 oz (35 µm)", value: 1 }, { label: "2 oz (70 µm)", value: 2 }], value: 1 }
+  ]}
+  compute={(v) => {
+    const area = Math.pow(v.i / (0.048 * Math.pow(v.rise, 0.44)), 1 / 0.725);
+    const widthMil = area / (v.oz * 1.378);
+    return {
+      outputs: [
+        { label: "Minimum trace width", value: widthMil * 0.0254, unit: "mm" },
+        { label: "In mils", value: widthMil, unit: "mil", digits: 0 }
+      ],
+      note: "Signal traces: 0.2–0.25 mm is typical. Power traces for pumps or motors need much wider copper (or pours). Use the calculator, then add margin."
+    };
+  }}
+/>
+
+<ChecklistLab
+  id="pcb"
+  title="First-PCB review checklist"
+  items={[
+    "Every IC has a 100 nF decoupling capacitor right next to its power pin",
+    "Solid ground plane on one layer; short return paths",
+    "ESP32 antenna area has no copper or traces underneath (per the module datasheet)",
+    "Footprints checked against real parts (pin 1 orientation!)",
+    "Power traces sized for their current; separate high-current paths from sensor signals",
+    "Flyback diodes on relays/motors; reverse-polarity protection on the power input",
+    "Test points on power rails and key signals; a reset and boot button",
+    "Mounting holes and connector positions match the enclosure",
+    "Silkscreen labels for every connector and LED"
+  ]}
+/>
+
+<CodeCell
+  title="Resistance and voltage drop of a PCB trace"
+  code={`rho_cu = 1.72e-8                # ohm·m, copper
+def trace(length_mm, width_mm, thickness_um=35):
+    area = width_mm * 1e-3 * thickness_um * 1e-6
+    return rho_cu * length_mm * 1e-3 / area
+for w in [0.25, 0.5, 1.0, 2.0]:
+    r = trace(100, w)
+    print(f"100 mm trace, {w} mm wide: {r*1000:6.1f} mΩ -> drop at 2 A: {2 * r * 1000:6.1f} mV, heat {4 * r * 1000:6.1f} mW")`}
+/>
+
+## Try it live: why decoupling distance matters
+
+<DecouplingLab />
+
+<BreakIt title="The antenna under copper">
+
+Route a ground pour under the ESP32 module's antenna (a very common first mistake): Wi-Fi range collapses to a few metres. Or forget decoupling capacitors: the board resets randomly when the radio transmits. Both bugs look like "software problems" until you look at the layout.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Where should a decoupling capacitor be placed?"
+  options={["Anywhere on the board will do", "Right next to the IC's power pin", "Next to the USB connector only", "On top of the antenna"]}
+  answer={1}
+  explain="It supplies fast current bursts locally; long traces add inductance that defeats it."
+/>
+
+<Quiz
+  id="q2"
+  question="A 12 V pump draws 1.5 A through your board. A 0.25 mm trace is…"
+  options={["Fine for this current", "Far too thin; it will overheat", "Too wide for the pad", "Irrelevant to heating"]}
+  answer={1}
+  explain="Use the trace-width calculator: 1.5 A needs roughly 0.6+ mm on 1 oz copper for a modest temperature rise."
+/>
+
+<Innovate>
+
+Install KiCad and draw the schematic of the plant monitor (ESP32 module, soil sensor connector, DHT22, MOSFET pump driver with flyback diode, power input with reverse-polarity protection). Run ERC. You don't have to order it; the schematic alone forces you to resolve every connection.
+
+</Innovate>

@@ -1,0 +1,112 @@
+---
+id: sensors
+title: "Sensors: how the physical world becomes data"
+track: "Track 5: IoT"
+order: 7
+level: beginner
+tier: 1
+est_minutes: 45
+prereqs: [circuits, digital-logic-adc-pwm]
+objectives:
+  - Trace the chain from physical effect to number for common sensors
+  - Choose between analog, digital (I2C/one-wire) and pulse-based sensors
+  - Read a temperature/humidity sensor in MicroPython
+---
+
+## 1. Every sensor is a chain
+
+<Diagram
+  title="From physics to a number in your code"
+  height={200}
+  steps={[
+    { text: "A physical quantity changes (temperature, light, distance, motion).", active: ["phys"] },
+    { text: "A transducer converts it into an electrical property: resistance, capacitance, voltage, or a time delay.", active: ["phys", "trans"] },
+    { text: "A circuit turns that into a voltage or pulse the microcontroller can measure (divider, amplifier, timer).", active: ["trans", "circ"] },
+    { text: "The ADC (or the sensor's own chip) digitizes it; your code converts raw counts back into real units using the datasheet formula and calibration.", active: ["circ", "adc", "code"] }
+  ]}
+  nodes={[
+    { id: "phys", label: "Physical world", x: 0, y: 60, kind: "data", detail: "" },
+    { id: "trans", label: "Transducer", x: 170, y: 60, kind: "hw", detail: "e.g. thermistor, photodiode, MEMS mass." },
+    { id: "circ", label: "Signal circuit", x: 340, y: 60, kind: "hw", detail: "Divider, amplifier, filter." },
+    { id: "adc", label: "ADC / digital chip", x: 510, y: 60, kind: "hw", detail: "Raw counts." },
+    { id: "code", label: "Your code", x: 680, y: 60, kind: "app", detail: "Real units + calibration." }
+  ]}
+  edges={[["phys", "trans"], ["trans", "circ"], ["circ", "adc"], ["adc", "code"]]}
+/>
+
+<SensorLab mode="thermistor" />
+
+<CompareLab
+  title="Common hobby/industrial sensors"
+  columns={["Sensor", "Measures", "How it works", "Output", "Watch out for"]}
+  rows={[
+    ["NTC thermistor", "Temperature", "Resistance falls as it warms", "Analog (divider)", "Non-linear: needs the β equation"],
+    ["DHT22 / SHT31", "Temp + humidity", "Capacitive humidity + band-gap temperature, on-chip ADC", "Digital (1-wire / I2C)", "DHT22: max 1 read per 2 s"],
+    ["LDR / BH1750", "Light", "Photoconductor / photodiode", "Analog / I2C (lux)", "LDRs are slow and imprecise"],
+    ["HC-SR04 / VL53L0X", "Distance", "Ultrasonic echo time / laser time-of-flight", "Pulse width / I2C", "Speed of sound changes with temperature"],
+    ["MPU6050 / BMI270", "Motion (IMU)", "MEMS accelerometer + gyroscope", "I2C/SPI", "Gyro drift; accelerometer noise"],
+    ["Capacitive soil probe", "Soil moisture", "Capacitance changes with water", "Analog", "Calibrate dry/wet for your soil"],
+    ["MQ-135 / SGP30", "Gas / air quality", "Heated metal-oxide / MOX sensor", "Analog / I2C", "Needs warm-up; cross-sensitivity"],
+    ["INMP441", "Sound", "MEMS microphone", "I2S digital audio", "Needs DMA / buffers"],
+    ["ESP32-CAM / OV2640", "Images", "CMOS image sensor", "Parallel/DVP", "Memory and power hungry"]
+  ]}
+/>
+
+## 2. Read a real-ish sensor on a virtual board
+
+The simulator provides a DHT22 on GPIO 4 that follows the room temperature you set (with a slow drift). Run it, then change the code to print a warning above 25 °C.
+
+<MicroSim
+  title="Read a DHT22 every 2 seconds"
+  seconds={12}
+  parts={[{ type: "dht", pin: 4 }, { type: "led", pin: 2, color: "#ff3b30", label: "too hot" }]}
+  code={`from machine import Pin
+import dht, time
+
+sensor = dht.DHT22(Pin(4))
+led = Pin(2, Pin.OUT)
+
+while True:
+    sensor.measure()
+    t = sensor.temperature()
+    h = sensor.humidity()
+    print("temp", t, "C   humidity", h, "%")
+    led.value(1 if t > 24 else 0)
+    time.sleep(2)`}
+/>
+
+<SensorLab mode="ultrasonic distance" />
+
+## Try it live: reading a thermistor
+
+<ThermistorLab />
+
+<BreakIt title="Trust a sensor too much">
+
+1. In the ultrasonic sensor, set the air temperature to 40 °C: code that assumes 343 m/s now reports the wrong distance. Compensate using a temperature reading.
+2. In the soil-moisture sensor, raise the noise: single readings jump around. Average several readings (next lesson).
+3. In the simulator, change `time.sleep(2)` to `time.sleep(0.2)`. A real DHT22 would return errors: it needs about 2 s between reads. Datasheets matter.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A thermistor's resistance is converted to a voltage the ADC can read using…"
+  options={["A transistor", "A voltage divider with a fixed resistor", "A lone capacitor", "A relay"]}
+  answer={1}
+  explain="That's the general recipe for any resistive sensor."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do many modern sensors have digital (I2C/SPI) outputs?"
+  options={["They are always cheaper", "The sensor converts and calibrates internally", "They need no power", "They are faster than analog"]}
+  answer={1}
+  explain="Analog signals pick up noise; digital buses deliver calibrated numbers."
+/>
+
+<Innovate>
+
+Choose sensors for a smart greenhouse: what to measure, which sensor for each, how each connects (analog, I2C, pulse), and how often to sample. Estimate the total number of GPIO pins you'll need.
+
+</Innovate>

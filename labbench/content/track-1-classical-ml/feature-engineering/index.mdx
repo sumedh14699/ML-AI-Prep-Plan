@@ -1,0 +1,98 @@
+---
+id: feature-engineering
+title: Feature engineering
+track: "Track 1: Classical ML"
+order: 17
+level: intermediate
+tier: 1
+est_minutes: 35
+prereqs: [logistic-regression, pandas-plotting]
+objectives:
+  - Encode categories, scale numbers and handle missing values
+  - Create features that expose the pattern to the model
+  - Avoid leakage from target encoding and future information
+---
+
+## 1. Give the model the right view of the data
+
+Models only see numbers. How you turn raw data into numbers often matters more than the model choice, especially for tabular data.
+
+<Diagram
+  title="Common transformations"
+  height={240}
+  nodes={[
+    { id: "raw", label: "Raw columns", x: 220, y: 0, kind: "data", detail: "Numbers, categories, dates, text, IDs." },
+    { id: "num", label: "Numbers", x: 0, y: 110, kind: "model", detail: "Standardize (z-score) for distance/gradient models; log-transform skewed values; clip outliers; ratios (price per m²)." },
+    { id: "cat", label: "Categories", x: 180, y: 110, kind: "model", detail: "One-hot for few levels; target/frequency encoding for many (inside CV!); embeddings in neural nets." },
+    { id: "date", label: "Dates", x: 360, y: 110, kind: "model", detail: "Day of week, month, holiday flag, hour; cyclical sin/cos encoding; time since an event." },
+    { id: "miss", label: "Missing values", x: 540, y: 110, kind: "model", detail: "Impute (median), add an 'is_missing' flag (missingness itself is often informative)." },
+    { id: "x", label: "Interactions", x: 270, y: 210, kind: "model", detail: "Products or ratios of features (x·y, x², BMI = weight/height²)." }
+  ]}
+  edges={[["raw", "num"], ["raw", "cat"], ["raw", "date"], ["raw", "miss"], ["num", "x"]]}
+/>
+
+## 2. The right feature turns impossible into easy
+
+On **xor**, logistic regression is stuck at chance. Tick the **x·y** feature: one engineered column solves it.
+
+<ClassifierLab dataset="xor" model="logreg" models={["logreg"]} />
+
+<CodeCell
+  title="A full preprocessing pipeline with ColumnTransformer"
+  code={`import numpy as np, pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler, FunctionTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import cross_val_score
+rng = np.random.default_rng(0)
+n = 500
+df = pd.DataFrame({
+  "area": rng.uniform(30, 250, n), "city": rng.choice(["Pune", "Mumbai", "Nashik"], n),
+  "built": rng.integers(1960, 2024, n).astype(float), "month": rng.integers(1, 13, n)})
+df.loc[rng.random(n) < 0.1, "built"] = np.nan
+price = df.area * df.city.map({"Pune": 2.0, "Mumbai": 3.5, "Nashik": 1.2})
+price = price - (2024 - df.built.fillna(1990)) * 0.5 + rng.normal(0, 20, n)
+cyc = FunctionTransformer(lambda m: np.c_[np.sin(2*np.pi*m/12), np.cos(2*np.pi*m/12)])
+prep = ColumnTransformer([
+  ("num", make_pipeline(SimpleImputer(strategy="median", add_indicator=True), StandardScaler()), ["area", "built"]),
+  ("cat", OneHotEncoder(handle_unknown="ignore"), ["city"]),
+  ("month", cyc, ["month"])])
+model = make_pipeline(prep, Ridge())
+print("CV R² with engineered features:", cross_val_score(model, df, price, cv=5).mean().round(3))
+naive = make_pipeline(SimpleImputer(), Ridge())
+print("CV R² numbers only:            ", cross_val_score(naive, df[["area", "built", "month"]], price, cv=5).mean().round(3))`}
+/>
+
+## Try it live: scaling and distance
+
+<FeatureScaleLab />
+
+<BreakIt title="Encode leakage">
+
+Target encoding replaces a category by the average target for that category. Compute it on the whole dataset and the model sees each row's own label inside its feature: perfect training scores, worse real performance. Always compute such encodings inside the cross-validation folds (sklearn's `TargetEncoder` does this for you).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Month 12 and month 1 are adjacent, but as numbers they are far apart. Best encoding?"
+  options={["Keep 1–12", "Sine and cosine", "Drop the column", "Multiply by 100"]}
+  answer={1}
+  explain="Cyclical encoding places December next to January on a circle."
+/>
+
+<Quiz
+  id="q2"
+  question="Which models usually need feature scaling?"
+  options={["Decision trees and forests", "kNN, SVM and neural nets", "None", "Only naive Bayes"]}
+  answer={1}
+  explain="Distance- and gradient-based models are sensitive to scale; trees split on thresholds and don't care."
+/>
+
+<Innovate>
+
+Pick a dataset you know (your electricity bills, step counts, a sensor log). Brainstorm 10 features an expert would look at. Domain knowledge turned into features is the most reliable "innovation" in applied ML.
+
+</Innovate>

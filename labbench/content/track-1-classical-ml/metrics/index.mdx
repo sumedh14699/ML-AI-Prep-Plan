@@ -1,0 +1,122 @@
+---
+id: metrics
+title: "Metrics: accuracy, precision, recall, ROC, RMSE"
+track: "Track 1: Classical ML"
+order: 6
+level: beginner
+tier: 1
+est_minutes: 40
+prereqs: [logistic-regression]
+objectives:
+  - Read a confusion matrix and compute precision, recall and F1
+  - Choose a decision threshold based on the cost of each error
+  - Use ROC/PR curves and regression metrics (MAE, RMSE, R²) correctly
+---
+
+## 1. The confusion matrix is the source of everything
+
+<Diagram
+  title="Four outcomes of a yes/no prediction"
+  height={220}
+  nodes={[
+    { id: "tp", label: "True positive", x: 0, y: 0, kind: "app", detail: "Predicted fault, really a fault. Good catch." },
+    { id: "fp", label: "False positive", x: 260, y: 0, kind: "loss", detail: "Predicted fault, actually fine. A false alarm: wastes time, erodes trust." },
+    { id: "fn", label: "False negative", x: 0, y: 120, kind: "loss", detail: "Predicted fine, actually a fault. A miss: can be dangerous." },
+    { id: "tn", label: "True negative", x: 260, y: 120, kind: "app", detail: "Predicted fine, really fine." },
+    { id: "p", label: "Precision = TP/(TP+FP)", x: 520, y: 0, kind: "model", detail: "When the model says yes, how often is it right?" },
+    { id: "r", label: "Recall = TP/(TP+FN)", x: 520, y: 120, kind: "model", detail: "Of all real positives, how many did it find?" }
+  ]}
+  edges={[["tp", "p"], ["fp", "p"], ["tp", "r"], ["fn", "r"]]}
+/>
+
+## 2. The threshold is a business decision
+
+The model outputs a score; *you* choose the cut-off. Move it and watch every metric trade off.
+
+<ThresholdLab />
+
+<FormulaLab
+  title="Pick the threshold by cost"
+  inputs={[
+    { id: "fn", label: "Cost of a miss (FN)", min: 1, max: 1000, value: 100, log: true, unit: "$" },
+    { id: "fp", label: "Cost of a false alarm (FP)", min: 1, max: 1000, value: 5, log: true, unit: "$" },
+    { id: "sep", label: "Model quality (class separation)", min: 0.5, max: 4, step: 0.1, value: 2 },
+    { id: "prev", label: "Positive rate", min: 0.01, max: 0.5, step: 0.01, value: 0.05 }
+  ]}
+  compute={(v) => {
+    const phi = (x) => 0.5 * (1 + Math.tanh(0.7978845608 * (x + 0.044715 * x * x * x)));
+    const ts = Array.from({ length: 121 }, (_, i) => -4 + i * 0.066);
+    const cost = ts.map((t) => {
+      const recall = 1 - phi(t - v.sep / 2);
+      const fpr = 1 - phi(t + v.sep / 2);
+      return [t, 1000 * (v.prev * (1 - recall) * v.fn + (1 - v.prev) * fpr * v.fp)];
+    });
+    const best = cost.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return {
+      outputs: [
+        { label: "Best threshold", value: best[0] },
+        { label: "Expected cost per 1000 items", value: best[1], unit: "$" }
+      ],
+      plot: { series: [{ name: "cost per 1000", pts: cost }], xLabel: "threshold on model score", yLabel: "$", vLines: [{ x: best[0], label: "best" }] },
+      note: "When misses are expensive, the best threshold moves down: accept more false alarms to catch more positives."
+    };
+  }}
+/>
+
+## 3. Metrics in code (classification and regression)
+
+<CodeCell
+  title="sklearn metrics"
+  code={`import numpy as np
+from sklearn.metrics import confusion_matrix, precision_score, recall_score, f1_score, roc_auc_score
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+y = np.array([0, 0, 0, 0, 0, 0, 1, 1, 1, 1])
+p = np.array([.1, .2, .15, .4, .55, .3, .8, .45, .9, .7])
+yhat = (p >= 0.5).astype(int)
+print("confusion [[TN FP] [FN TP]]:", confusion_matrix(y, yhat).tolist())
+print("precision", precision_score(y, yhat), "recall", recall_score(y, yhat), "F1", round(f1_score(y, yhat), 3))
+print("ROC AUC (threshold-free):", roc_auc_score(y, p))
+
+t = np.array([100, 150, 200, 250]); pr = np.array([110, 140, 230, 240])
+print("MAE", mean_absolute_error(t, pr), "RMSE", round(mean_squared_error(t, pr) ** 0.5, 2), "R²", round(r2_score(t, pr), 3))`}
+/>
+
+<Callout kind="note" title="Regression metrics in one line each">
+
+- **MAE**: average absolute error, in the target's units, robust to outliers.
+- **RMSE**: punishes large errors more; use when big misses are especially bad.
+- **R²**: share of variance explained; 1 is perfect, 0 is "no better than predicting the mean".
+
+</Callout>
+
+## Try it live: metrics under imbalance
+
+<ConfusionMetricsLab />
+
+<BreakIt title="The 98%-accurate useless model">
+
+In the threshold explorer set prevalence to 0.02 and push the threshold far right. Accuracy approaches 98% while recall drops to nearly 0: the model just says "no" to everything. For rare events always report precision, recall (or PR AUC), never accuracy alone.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="A cancer screening test should prioritise…"
+  options={["Precision", "Recall", "Accuracy", "Speed"]}
+  answer={1}
+  explain="Missing a real case (FN) is far worse than a follow-up test (FP), so you lower the threshold to keep recall high."
+/>
+
+<Quiz
+  id="q2"
+  question="ROC AUC = 0.5 means…"
+  options={["Perfect ranking", "Ranking no better than chance", "Half the predictions are positive", "The threshold is 0.5"]}
+  answer={1}
+  explain="AUC is the probability a random positive scores higher than a random negative. 0.5 is a coin flip; 1.0 is perfect."
+/>
+
+<Innovate>
+
+Design a metric for a real decision you care about: e.g. "dollars saved per week by a maintenance alert system". Express it in terms of TP, FP, FN, TN and costs. Optimizing your own metric beats optimizing a generic one.
+
+</Innovate>

@@ -1,0 +1,109 @@
+---
+id: audio-app
+title: "Audio apps: speech-to-text and text-to-speech"
+track: "Track 4: AI Applications"
+order: 8
+level: intermediate
+tier: 2
+est_minutes: 40
+prereqs: [cnns, transformer]
+objectives:
+  - See how sound becomes a spectrogram that models can read
+  - Transcribe speech locally with Whisper
+  - Assemble a voice assistant pipeline (STT → LLM → TTS)
+---
+
+## 1. Sound is a picture to a model
+
+<SpectrogramLab />
+
+<Diagram
+  title="A local voice assistant"
+  height={220}
+  steps={[
+    { text: "Microphone audio is cut into short frames (e.g. 25 ms).", active: ["mic"] },
+    { text: "A short-time Fourier transform turns frames into a spectrogram; a mel scale matches human hearing.", active: ["mic", "mel"] },
+    { text: "Speech-to-text (Whisper: a transformer encoder-decoder) turns the spectrogram into text.", active: ["mel", "stt"] },
+    { text: "The LLM (with RAG/tools) produces a reply.", active: ["stt", "llm"] },
+    { text: "Text-to-speech (e.g. Piper) synthesizes audio. All local: no audio leaves the machine.", active: ["llm", "tts"] }
+  ]}
+  nodes={[
+    { id: "mic", label: "Microphone", x: 0, y: 60, kind: "hw", detail: "16 kHz mono is enough for speech." },
+    { id: "mel", label: "Mel spectrogram", x: 170, y: 60, kind: "data", detail: "80 mel bands × frames." },
+    { id: "stt", label: "Whisper (STT)", x: 340, y: 60, kind: "model", detail: "tiny 39M … large 1.5B params; faster-whisper runs well on CPU." },
+    { id: "llm", label: "Local LLM", x: 510, y: 60, kind: "model", detail: "" },
+    { id: "tts", label: "TTS (Piper)", x: 680, y: 60, kind: "model", detail: "Fast neural TTS that runs on a Raspberry Pi." }
+  ]}
+  edges={[["mic", "mel"], ["mel", "stt"], ["stt", "llm"], ["llm", "tts"]]}
+/>
+
+<CodeCell
+  title="Compute a mel spectrogram from a synthetic signal (browser)"
+  code={`import numpy as np
+import matplotlib.pyplot as plt
+sr = 16000; t = np.arange(sr) / sr
+signal = np.sin(2 * np.pi * 440 * t) * (t < .5) + np.sin(2 * np.pi * 880 * t) * (t >= .5) + 0.05 * np.random.default_rng(0).normal(size=sr)
+n_fft, hop = 512, 160
+frames = np.stack([signal[i:i + n_fft] * np.hanning(n_fft) for i in range(0, sr - n_fft, hop)])
+spec = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+mel = lambda f: 2595 * np.log10(1 + f / 700); imel = lambda m: 700 * (10 ** (m / 2595) - 1)
+edges = imel(np.linspace(mel(0), mel(sr / 2), 42)); bins = np.floor((n_fft + 1) * edges / sr).astype(int)
+fb = np.zeros((40, n_fft // 2 + 1))
+for m in range(1, 41):
+    fb[m - 1, bins[m - 1]:bins[m]] = np.linspace(0, 1, bins[m] - bins[m - 1], endpoint=False)
+    fb[m - 1, bins[m]:bins[m + 1]] = np.linspace(1, 0, bins[m + 1] - bins[m], endpoint=False)
+logmel = np.log(spec @ fb.T + 1e-10)
+print("frames:", frames.shape[0], " mel features per frame:", logmel.shape[1])
+plt.figure(figsize=(7, 2.5)); plt.imshow(logmel.T, origin="lower", aspect="auto"); plt.title("log-mel spectrogram: 440 Hz then 880 Hz"); plt.xlabel("frame"); plt.ylabel("mel band")`}
+/>
+
+<CodeCell
+  title="Transcribe audio locally with faster-whisper (local server)"
+  runtime="server"
+  code={`# pip install faster-whisper   (downloads the 'base' model ~145 MB on first run)
+from faster_whisper import WhisperModel
+import numpy as np, wave
+sr = 16000
+# make a test file: record your own with any voice recorder and save as test.wav (16 kHz mono) instead
+t = np.arange(sr * 2) / sr
+with wave.open("tone.wav", "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((np.sin(2 * np.pi * 440 * t) * 3000).astype(np.int16).tobytes())
+model = WhisperModel("base", device="cpu", compute_type="int8")
+segments, info = model.transcribe("tone.wav")     # replace with "test.wav" containing speech
+print("detected language:", info.language, round(info.language_probability, 2))
+for s in segments:
+    print(f"[{s.start:.1f}s → {s.end:.1f}s] {s.text}")
+print("(a pure tone has no speech, so expect empty or nonsense output: try your own recording)")`}
+/>
+
+## Try it live: the spectrum of a signal
+
+<SpectrumLab />
+
+<BreakIt title="Noise and hallucinated transcripts">
+
+In the spectrogram lab, switch to the microphone and speak with music playing: the speech bands get buried. Whisper given silence or pure noise sometimes "hallucinates" text (e.g. "Thank you for watching"). Production systems add voice activity detection (VAD) so only speech segments are transcribed.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why do speech models take spectrograms instead of raw waveforms (usually)?"
+  options={["Spectrograms are smaller files", "They show frequency over time", "Waveforms can't be digitized", "They remove the need for training"]}
+  answer={1}
+  explain="Formants and pitch show up as visible patterns; it's a compact, informative representation."
+/>
+
+<Quiz
+  id="q2"
+  question="A square wave on the spectrogram shows several lines, a sine wave only one. The extra lines are…"
+  options={["Noise", "Harmonics", "Bugs", "Aliasing only"]}
+  answer={1}
+  explain="Any periodic non-sine wave is a sum of sines at multiples of its fundamental (Fourier series)."
+/>
+
+<Innovate>
+
+Build a voice-controlled greenhouse query: record "what's the soil moisture?", transcribe with faster-whisper, pass the text to the agent from the Agents lesson, and print (or speak with Piper) the answer. Measure the latency of each stage. Which one dominates?
+
+</Innovate>

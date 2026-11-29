@@ -1,0 +1,90 @@
+---
+id: contrastive-learning
+title: Self-supervised and contrastive learning
+track: "Track 2: Deep Learning"
+order: 19
+level: advanced
+tier: 1
+est_minutes: 35
+prereqs: [embeddings, loss-functions]
+objectives:
+  - Explain how models learn from unlabelled data by inventing their own tasks
+  - Understand contrastive losses (InfoNCE) and CLIP-style image–text learning
+  - Know why self-supervised pretraining powers modern foundation models
+---
+
+## 1. Labels from the data itself
+
+Labelled data is scarce; raw data is abundant. Self-supervised learning creates a training signal from the data: predict the next word (GPT), fill in masked words (BERT), predict masked image patches (MAE), or recognize two augmented views of the same image as "the same" (contrastive learning).
+
+<ContrastiveViz />
+
+<Diagram
+  title="Contrastive learning (SimCLR / CLIP idea)"
+  height={230}
+  steps={[
+    { text: "Take an image and make two random augmentations (crop, colour jitter): a positive pair.", active: ["img", "a1", "a2"] },
+    { text: "Encode both into embeddings.", active: ["a1", "a2", "enc"] },
+    { text: "InfoNCE loss: the pair's similarity must beat the similarity to every other image in the batch (negatives).", active: ["enc", "loss"] },
+    { text: "CLIP does the same with an image and its caption: matching pairs close, mismatched far. Result: a shared image–text space used for zero-shot classification and as the text encoder for image generators.", active: ["loss", "clip"] }
+  ]}
+  nodes={[
+    { id: "img", label: "Image", x: 0, y: 70, kind: "data", detail: "No label needed." },
+    { id: "a1", label: "View 1", x: 170, y: 0, kind: "data", detail: "Random crop + colour change." },
+    { id: "a2", label: "View 2", x: 170, y: 140, kind: "data", detail: "Different random augmentation." },
+    { id: "enc", label: "Shared encoder", x: 350, y: 70, kind: "model", detail: "CNN or ViT." },
+    { id: "loss", label: "InfoNCE", x: 530, y: 70, kind: "loss", detail: "−log exp(sim(z₁,z₂)/τ) / Σ exp(sim(z₁,zₖ)/τ)" },
+    { id: "clip", label: "CLIP (image ↔ text)", x: 700, y: 70, kind: "app", detail: "400M image–caption pairs." }
+  ]}
+  edges={[["img", "a1"], ["img", "a2"], ["a1", "enc"], ["a2", "enc"], ["enc", "loss"], ["loss", "clip"]]}
+/>
+
+<CodeCell
+  title="InfoNCE loss on a batch, in NumPy"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+B, d, tau = 6, 16, 0.1
+z1 = rng.normal(size=(B, d))
+z2_good = z1 + rng.normal(0, 0.1, (B, d))      # views that match their partner
+z2_bad = rng.normal(size=(B, d))                 # random: no match
+def info_nce(a, b):
+    a = a / np.linalg.norm(a, axis=1, keepdims=True); b = b / np.linalg.norm(b, axis=1, keepdims=True)
+    logits = a @ b.T / tau                       # B x B similarity matrix; diagonal = positives
+    logits -= logits.max(1, keepdims=True)
+    p = np.exp(logits) / np.exp(logits).sum(1, keepdims=True)
+    return -np.log(np.diag(p)).mean()
+print("loss when views match:   ", round(info_nce(z1, z2_good), 4))
+print("loss when views are random:", round(info_nce(z1, z2_bad), 4), "(≈ log B =", round(np.log(B), 3), ")")`}
+/>
+
+## Try it live: the contrastive loss
+
+<InfoNCELab />
+
+<BreakIt title="Collapse">
+
+If you only pulled positives together (no negatives), the easiest solution is to map **everything** to the same point: zero loss, useless embeddings. In the playground set temperature high and watch clusters blur. Negatives (or tricks like BYOL's stop-gradient, or VICReg's variance term) prevent collapse.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="What provides the training signal in contrastive learning?"
+  options={["Human-written class labels", "Pairing views of one item", "A reward function from the environment", "A discriminator network"]}
+  answer={1}
+  explain="The augmentation process itself creates the 'labels': same source = positive pair."
+/>
+
+<Quiz
+  id="q2"
+  question="Why does CLIP enable zero-shot classification?"
+  options={["It was trained on every possible class", "Match images to class-name text", "It clusters images with k-means", "It memorises the ImageNet labels"]}
+  answer={1}
+  explain="Shared image–text space turns classification into nearest-neighbour search over text prompts."
+/>
+
+<Innovate>
+
+For sensor data, design a self-supervised task: e.g. "are these two 1-second windows from the same machine?" or "predict the masked 200 ms of vibration". How could the learned embeddings then help a small labelled fault-detection dataset?
+
+</Innovate>

@@ -1,0 +1,99 @@
+---
+id: linear-algebra
+title: Vectors and matrices, visually
+track: "Track 0: Foundations"
+order: 4
+level: beginner
+tier: 1
+est_minutes: 40
+prereqs: [numpy-broadcasting]
+objectives:
+  - See a vector as an arrow and a data point
+  - Understand a matrix as a transformation of space
+  - Compute dot products and matrix multiplications, and know why neural nets are made of them
+---
+
+## 1. Three ways to see a vector
+
+<ThreeWays
+  eli5={<p>A vector is an arrow: it has a direction and a length. It can also be a list of numbers describing something, like (height, weight).</p>}
+  practitioner={<p>Each data row is a vector of features. Each word embedding is a vector. A model compares vectors with dot products and moves them around with matrices.</p>}
+  math={<p>A vector v ∈ ℝⁿ. Length ‖v‖ = √(Σ vᵢ²). Dot product a·b = Σ aᵢbᵢ = ‖a‖‖b‖cos θ, so it measures alignment.</p>}
+/>
+
+## 2. A matrix moves space
+
+Every neural-network layer begins with `y = W·x`: a matrix moving input vectors. Drag the sliders and watch the grid bend.
+
+<VectorLab />
+
+<Diagram
+  title="One dense layer = matrix multiply + bias + activation"
+  height={200}
+  steps={[
+    { text: "Input vector x: for example 3 features of one example.", active: ["x"] },
+    { text: "Multiply by weight matrix W: each output is a dot product of one row of W with x. This rotates, stretches and mixes the features.", active: ["x", "w"] },
+    { text: "Add a bias vector b: shifts the result.", active: ["w", "b"] },
+    { text: "Apply an activation such as ReLU: bends space, so stacked layers can model curved boundaries.", active: ["b", "act"] },
+    { text: "The output becomes the next layer's input. Deep learning is mostly this, repeated.", active: ["act", "y"] }
+  ]}
+  nodes={[
+    { id: "x", label: "x (input)", x: 0, y: 60, kind: "data", detail: "A vector of numbers." },
+    { id: "w", label: "W · x", x: 150, y: 60, kind: "model", detail: "Matrix multiplication: the learned part." },
+    { id: "b", label: "+ b", x: 290, y: 60, kind: "model", detail: "Bias vector, also learned." },
+    { id: "act", label: "ReLU", x: 420, y: 60, kind: "model", detail: "Non-linearity: max(0, z)." },
+    { id: "y", label: "y (output)", x: 560, y: 60, kind: "data", detail: "Input to the next layer." }
+  ]}
+  edges={[["x", "w"], ["w", "b"], ["b", "act"], ["act", "y"]]}
+/>
+
+<CodeCell
+  title="Dot products, similarity and matrix multiply"
+  code={`import numpy as np
+a = np.array([1.0, 2.0, 0.0])
+b = np.array([2.0, 4.0, 0.1])
+c = np.array([-1.0, 0.5, 3.0])
+cos = lambda u, v: u @ v / (np.linalg.norm(u) * np.linalg.norm(v))
+print("a·b =", a @ b, " cosine(a,b) =", round(cos(a, b), 3), "(nearly parallel)")
+print("a·c =", a @ c, " cosine(a,c) =", round(cos(a, c), 3), "(perpendicular)")
+
+W = np.array([[0.5, -1.0, 2.0],
+              [1.0,  0.0, 0.5]])     # maps 3 numbers -> 2 numbers
+x = np.array([1.0, 2.0, 3.0])
+print("W @ x =", W @ x)
+X = np.stack([a, b, c])              # a batch of 3 inputs, shape (3,3)
+print("batch output shape:", (X @ W.T).shape)`}
+/>
+
+## Try it live: matrices as transformations
+
+<MatrixTransformLab />
+
+<BreakIt title="Destroy information">
+
+1. In the playground choose **project onto x**. The determinant becomes 0: the whole plane is squashed onto a line. Many different inputs now give the same output, so the transformation cannot be undone (no inverse).
+2. In the code, change `W` to shape (2, 4) and run `W @ x`. Read the shape error: the inner dimensions must match.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="The cosine similarity of two embedding vectors is close to 1. What does that mean?"
+  options={["They are unrelated", "They point the same way", "They have the same length", "One is zero"]}
+  answer={1}
+  explain="Cosine ignores length and measures direction. Near 1 = similar, near 0 = unrelated, near −1 = opposite."
+/>
+
+<Quiz
+  id="q2"
+  question="Why do neural networks need an activation between matrix multiplications?"
+  options={["To make the network run faster", "Layers would collapse to one", "To normalize the inputs to each layer", "To reduce the memory the weights use"]}
+  answer={1}
+  explain="W2·(W1·x) = (W2·W1)·x is just one linear map. The non-linearity lets layers build curved decision boundaries."
+/>
+
+<Innovate>
+
+Find a matrix in the playground whose eigenvalues are complex (the readout says "rotation"). Then add a little shear. At what point do real eigenvectors appear? Write down what eigenvectors mean geometrically in your own words.
+
+</Innovate>

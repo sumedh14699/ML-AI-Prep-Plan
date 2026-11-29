@@ -1,0 +1,149 @@
+/* =====================================================================
+   v2 polish: diagrams with visible arrows, navigation, calmer typography
+   ===================================================================== */
+:root{--edge:#4a5568;--edge-dim:#b8bfcb;--radius:14px;--shadow2:0 6px 24px rgba(20,30,60,.08);--hero1:#eaf0ff;--hero2:#f3ecff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--edge:#aab4c6;--edge-dim:#4b5263;--line:#3a3a35;--shadow2:0 6px 24px rgba(0,0,0,.35);--hero1:#1a2238;--hero2:#251b3a}}
+:root[data-theme="dark"]{--edge:#aab4c6;--edge-dim:#4b5263;--line:#3a3a35;--shadow2:0 6px 24px rgba(0,0,0,.35);--hero1:#1a2238;--hero2:#251b3a}
+html{scroll-behavior:smooth;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{font-family:Inter,"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;line-height:1.68}
+::selection{background:color-mix(in srgb,var(--accent) 35%,transparent)}
+h1,h2,h3{letter-spacing:-.01em}
+h2{scroll-margin-top:84px}
+.lesson>h2{margin:2em 0 .5em;padding-left:12px;border-left:4px solid var(--accent);font-size:1.45rem;line-height:1.3}
+.lesson p,.lesson li{max-width:72ch}
+.lesson>p{margin:.7em 0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+button,.btn{transition:border-color .15s,background .15s,box-shadow .15s,transform .05s}
+button:active:not(:disabled),.btn:active{transform:translateY(1px)}
+.btn.small{font-size:.85rem;padding:3px 10px}
+.primary{box-shadow:0 1px 2px rgba(0,0,0,.18)}
+
+/* ---- header and navigation ---- */
+.top{padding:8px 22px;box-shadow:0 1px 0 var(--line),0 4px 18px rgba(0,0,0,.04);gap:10px}
+.brand{display:inline-flex;align-items:center;gap:8px;letter-spacing:-.02em}
+.brand::before{content:"";width:22px;height:22px;border-radius:7px;background:conic-gradient(from 200deg,var(--accent),var(--c-loss),var(--c-model),var(--c-data),var(--accent));box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.top nav{align-items:center;gap:2px}
+.top nav a,.lmenu-btn{position:relative;padding:5px 10px;border-radius:8px;border:none;background:none;color:var(--muted);font-size:.92rem;cursor:pointer}
+.top nav a:hover,.lmenu-btn:hover,.lmenu-btn.open{color:var(--fg);background:color-mix(in srgb,var(--fg) 8%,transparent)}
+.top nav a.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:600}
+.contbtn{background:color-mix(in srgb,var(--ok) 14%,var(--card));border-color:var(--ok);color:var(--fg);font-weight:600}
+.searchbtn{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.lmenu{position:relative}
+.lmenu-btn{color:var(--fg);font-weight:600}
+.lmenu-panel{position:fixed;left:50%;top:56px;transform:translateX(-50%);width:min(1180px,96vw);max-height:calc(100vh - 80px);overflow:auto;z-index:40;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px 18px;box-shadow:0 18px 60px rgba(0,0,0,.28);text-align:left}
+.lmenu-recent{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line);font-size:.85rem}
+.lmenu-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px 22px}
+.lmenu-cols h4{margin:0 0 4px;font-size:.9rem;display:flex;gap:6px;align-items:baseline;position:sticky;top:-14px;background:var(--card);padding:4px 0}
+.lmenu-cols h4 span{color:var(--accent);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
+.lmenu-cols h4 small{margin-left:auto;color:var(--muted);font-weight:400}
+.lmenu-cols ul{list-style:none;margin:0;padding:0}
+.lmenu-cols a{display:flex;gap:6px;padding:3px 6px;border-radius:6px;font-size:.84rem;line-height:1.35;color:var(--fg)!important;background:none!important;text-decoration:none}
+.lmenu-cols a:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)!important}
+.lmenu-cols a i{font-style:normal;width:14px;color:var(--muted);flex:none}
+.lmenu-cols a.done i{color:var(--ok);font-weight:700}
+.lmenu-cols a.cur{background:color-mix(in srgb,var(--accent) 18%,transparent)!important;font-weight:650}
+@media(max-width:860px){.top nav{padding:6px 0}.lmenu-panel{left:8px;right:8px;width:auto;transform:none;top:52px}.contbtn{display:none}}
+
+/* ---- lesson layout: reading bar, outline, prev/next ---- */
+.readbar{position:fixed;left:0;right:0;top:0;height:3px;z-index:30;pointer-events:none}
+.readbar span{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--c-loss));transition:width .08s linear}
+.totop{position:fixed;right:18px;bottom:18px;z-index:25;width:42px;height:42px;border-radius:50%;padding:0;font-size:1.15rem;box-shadow:var(--shadow2)}
+.lessonwrap{display:grid;grid-template-columns:minmax(0,1fr);justify-content:center;padding:0 16px}
+.lessonwrap .page.lesson{margin:0 auto;width:100%;max-width:900px;padding:16px 0 90px}
+.tocside{display:none}
+@media(min-width:1240px){
+  .lessonwrap{grid-template-columns:minmax(0,900px) 230px;gap:34px}
+  .lessonwrap .page.lesson{margin:0}
+  .tocside{display:block;position:sticky;top:70px;align-self:start;max-height:calc(100vh - 90px);overflow:auto;padding-top:26px}
+}
+.lessontop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.lessonpn{display:flex;gap:6px}
+.lesson>h1{font-size:2.15rem;margin:.25em 0 .2em}
+.toc{font-size:.84rem;border-left:2px solid var(--line);padding-left:12px}
+.toc>b{display:block;margin-bottom:6px;font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc a{display:block;padding:3px 8px;margin-left:-14px;border-left:2px solid transparent;color:var(--muted);text-decoration:none;line-height:1.35;border-radius:0 6px 6px 0}
+.toc a:hover{color:var(--fg)}
+.toc a.on{color:var(--accent);border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent);font-weight:600}
+.lessonfoot{gap:10px;flex-wrap:wrap;padding-top:18px;border-top:1px solid var(--line)}
+.objectives{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 8%,var(--card)),var(--card));border-left:4px solid var(--accent)}
+
+/* ---- blocks ---- */
+.block{border-radius:var(--radius);box-shadow:var(--shadow),0 4px 16px rgba(20,30,60,.04)}
+.diagram{border-top:3px solid var(--accent)}
+.lab{border-top:3px solid var(--c-data)}
+.codecell{border-top:3px solid var(--c-loss)}
+.lab .tag{background:var(--c-data);color:#06231f}
+.codecell .tag{background:var(--c-loss);color:#1c0a3a}
+.practice-section h2{border:none;padding:0}
+
+/* ---- diagrams: arrows that are actually visible ---- */
+.dflow{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.dflow .react-flow__background{background:var(--bg)}
+.dflow .react-flow__background pattern circle{fill:var(--line)}
+.dhandle{opacity:0!important;pointer-events:none!important;width:6px!important;height:6px!important;min-width:0!important;min-height:0!important;border:none!important}
+.dnode{font-size:14px!important;font-weight:600;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;min-height:40px;display:flex;align-items:center;justify-content:center;text-align:center}
+.dnode:hover{box-shadow:0 4px 14px rgba(0,0,0,.22)}
+.dlabel{display:block}
+.dorder{position:absolute;top:-10px;left:-10px;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3);z-index:2}
+.dnode.dim .dorder{background:var(--edge-dim)}
+.dedge .react-flow__edge-path{stroke-linecap:round;fill:none}
+.dedge.base .react-flow__edge-path{stroke:var(--edge)!important;stroke-width:2.2px!important}
+.dedge.on .react-flow__edge-path{stroke:var(--accent)!important;stroke-width:3px!important}
+.dedge.off .react-flow__edge-path{stroke:var(--edge-dim)!important;stroke-width:1.6px!important;stroke-dasharray:5 5}
+.react-flow__edge-text{fill:var(--fg)!important;font-size:12px!important;font-weight:600}
+.react-flow__edge-textbg{fill:var(--card)!important;stroke:var(--line);stroke-width:1}
+.react-flow__controls{box-shadow:var(--shadow);border-radius:8px;overflow:hidden}
+.react-flow__controls button{background:var(--card)!important;border-color:var(--line)!important;fill:var(--fg)!important;color:var(--fg)!important}
+.dlegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.78rem;color:var(--muted);margin:8px 2px 2px;align-items:center}
+.dlegend .sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;border:2px solid var(--line);background:var(--card)}
+.dlegend .sw.k-data{border-color:var(--c-data)}.dlegend .sw.k-model{border-color:var(--c-model)}.dlegend .sw.k-loss{border-color:var(--c-loss)}.dlegend .sw.k-hw{border-color:#c9a227}.dlegend .sw.k-net{border-color:var(--accent)}.dlegend .sw.k-app{border-color:var(--ok)}
+.dlegend .arrow{display:inline-block;width:20px;height:2px;background:var(--edge);position:relative;vertical-align:middle;margin-right:2px}
+.dlegend .arrow::after{content:"";position:absolute;right:-1px;top:-4px;border-left:7px solid var(--edge);border-top:5px solid transparent;border-bottom:5px solid transparent}
+
+/* ---- home ---- */
+.hero{padding:30px 28px 26px;border-radius:20px;background:linear-gradient(135deg,var(--hero1),var(--hero2));border:1px solid var(--line);margin-top:6px}
+.hero h1{font-size:clamp(1.8rem,4.2vw,2.7rem);max-width:20ch;letter-spacing:-.03em}
+.hero .lead{max-width:62ch;color:color-mix(in srgb,var(--fg) 82%,transparent)}
+.hero .btn{padding:8px 16px;font-size:1rem}
+.dash .statbox{background:var(--card);border-radius:12px;box-shadow:var(--shadow)}
+.statbox b{font-size:1.15rem}
+a.statbox.link,button.statbox.link{text-decoration:none;color:inherit}
+a.statbox.link:hover,button.statbox.link:hover{border-color:var(--accent);box-shadow:var(--shadow2)}
+.recentrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px;font-size:.88rem}
+.trackjump{position:sticky;top:50px;z-index:12;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:6px 0 2px;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(6px);scrollbar-width:thin}
+.trackjump button{position:relative;overflow:hidden;flex:none;border-radius:99px;padding:5px 14px;font-size:.86rem;background:var(--card)}
+.trackjump button span{color:var(--accent);font-weight:700;margin-right:2px}
+.trackjump button i{position:absolute;left:0;bottom:0;height:3px;background:var(--ok)}
+.track{scroll-margin-top:110px;margin-top:22px}
+.trackhead h2{font-size:1.4rem;padding-left:12px;border-left:5px solid var(--tc,var(--accent))}
+.tr-0{--tc:#2a9d8f}.tr-1{--tc:#2f6fed}.tr-2{--tc:#9b5de5}.tr-3{--tc:#e76f51}.tr-4{--tc:#d9a400}.tr-5{--tc:#3aa655}.tr-6{--tc:#d6457f}
+.cards a{border-radius:12px;border-top:3px solid var(--tc,var(--line));transition:transform .12s,box-shadow .12s,border-color .12s}
+.cards a:hover{transform:translateY(-2px);box-shadow:var(--shadow2)}
+.cards a.done{border-left:1px solid var(--line);background:color-mix(in srgb,var(--ok) 7%,var(--card))}
+
+/* ---- palette ---- */
+.palette{border-radius:16px}
+.palette input{border-radius:10px}
+.palette small{display:block;padding:2px 6px}
+
+/* ---- scrollbars ---- */
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 25%,transparent) transparent}
+
+/* root cause of "no arrows": the global rule `svg{max-width:100%}` shrank React Flow's edge layer to 0px wide, so it never painted */
+.react-flow svg,.react-flow__edges svg,.react-flow__connectionline{max-width:none!important}
+
+/* ---- "More" dropdown keeps the header on one line ---- */
+.more-panel{position:absolute;right:0;top:calc(100% + 6px);min-width:250px;z-index:40;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 14px 44px rgba(0,0,0,.28)}
+.more-panel a{display:flex!important;flex-direction:column;gap:0;padding:7px 10px!important;border-radius:8px;color:var(--fg)!important;text-decoration:none;background:none}
+.more-panel a:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.more-panel a.active{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.more-panel small{color:var(--muted);font-weight:400}
+.lmenu-btn.cur{color:var(--accent)}
+.navall{display:none}
+@media(max-width:860px){.moremenu{display:none}.navall{display:flex;flex-direction:column}.top nav .navall a{display:block}}
+.hero h1{font-size:clamp(1.7rem,3.4vw,2.35rem)!important;max-width:28ch!important}
+
+/* overflow-x:hidden on html/body turns them into scroll containers and silently breaks position:sticky (header, outline); clip does not */
+html,body{overflow-x:clip!important}

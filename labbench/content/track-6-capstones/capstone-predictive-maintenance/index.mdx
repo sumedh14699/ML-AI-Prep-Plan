@@ -1,0 +1,113 @@
+---
+id: capstone-predictive-maintenance
+title: "Capstone: predictive maintenance system"
+track: "Track 6: Capstones"
+order: 4
+level: advanced
+tier: 2
+est_minutes: 540
+prereqs: [sensor-anomaly, time-series, tinyml-workflow, iot-data-dashboards]
+objectives:
+  - Build a vibration-monitoring pipeline from sensor to maintenance alert
+  - Compare statistical, classical ML and TinyML detectors
+  - Report detection delay and false-alarm rate honestly
+---
+
+## 1. Goal
+
+Detect developing faults in a rotating machine (a fan, a pump, a washing machine) from vibration, before failure. Use a real accelerometer (MPU6050/ADXL345 on an ESP32) or the simulator dataset generator in `labs/predictive-maintenance/`.
+
+<Diagram
+  title="Pipeline"
+  height={250}
+  steps={[
+    { text: "Acquire: sample the accelerometer at 1–3 kHz in 1-second windows; record healthy runs and deliberately induced faults (add an off-centre weight to a fan blade = imbalance).", active: ["acq"] },
+    { text: "Features per window: RMS, peak, crest factor, kurtosis, FFT band energies; computed on the device.", active: ["acq", "feat"] },
+    { text: "Detectors: rolling z-score (baseline), isolation forest on features, small autoencoder or TinyML classifier.", active: ["feat", "det"] },
+    { text: "Decision layer: persistence (N windows in a row), hysteresis, severity levels.", active: ["det", "dec"] },
+    { text: "Report: dashboard trend of the health score + maintenance ticket with evidence.", active: ["dec", "out"] }
+  ]}
+  nodes={[
+    { id: "acq", label: "Accelerometer", x: 0, y: 60, kind: "hw", detail: "" },
+    { id: "feat", label: "Edge features", x: 180, y: 60, kind: "data", detail: "" },
+    { id: "det", label: "Detectors", x: 360, y: 60, kind: "model", detail: "" },
+    { id: "dec", label: "Decision logic", x: 540, y: 60, kind: "loss", detail: "" },
+    { id: "out", label: "Dashboard + tickets", x: 720, y: 60, kind: "app", detail: "" }
+  ]}
+  edges={[["acq", "feat"], ["feat", "det"], ["det", "dec"], ["dec", "out"]]}
+/>
+
+<SignalFilterLab tab="anomaly" />
+
+<CodeCell
+  title="Evaluate a detector properly: delay and false alarms over many simulated runs"
+  code={`import numpy as np
+rng = np.random.default_rng(0)
+def run(fault_at, n=400):
+    x = rng.normal(0, 0.25, n) + np.sin(np.arange(n) * 1.7) * 0.5
+    x[fault_at:] *= np.linspace(1, 2.5, n - fault_at)          # growing vibration
+    return np.abs(x)
+def detect(x, thr, base=60, w=20, persist=3):
+    mu, sd = x[:base].mean(), x[:base].std() / np.sqrt(w)
+    z = np.array([(x[max(0, t - w + 1):t + 1].mean() - mu) / sd for t in range(len(x))])
+    hits = 0
+    for t in range(base, len(x)):
+        hits = hits + 1 if z[t] > thr else 0
+        if hits >= persist: return t
+    return None
+for thr in [2, 4, 6]:
+    delays, false = [], 0
+    for k in range(50):
+        f = rng.integers(150, 350); t = detect(run(f), thr)
+        if t is None: delays.append(np.nan)
+        elif t < f: false += 1
+        else: delays.append(t - f)
+    print(f"threshold {thr}: false alarms {false}/50, missed {np.isnan(delays).sum()}, median delay {np.nanmedian(delays):.0f} samples")`}
+/>
+
+<ChecklistLab
+  id="milestones"
+  title="Milestones"
+  tag="Capstone"
+  items={[
+    "M1: Data collection rig + at least 30 min healthy and 3 induced fault types",
+    "M2: Feature extraction identical on PC and device (tested on the same recordings)",
+    "M3: Baseline z-score detector with delay/false-alarm table",
+    "M4: Isolation forest and one learned model compared on the same splits",
+    "M5: TinyML version running on the ESP32 with int8 weights",
+    "M6: Dashboard health trend + alert with hysteresis and evidence",
+    "M7: Write-up: which detector to deploy, and why, with numbers"
+  ]}
+/>
+
+## Try it live: persistence and delay
+
+<PersistenceLab />
+
+<BreakIt title="Test on the training machine only">
+
+A detector trained and tested on one fan can look perfect, then fail on a second identical fan mounted differently. Validate across machines/mountings (a group split) and report per-machine results. Also test what happens when the machine simply changes speed: is that an "anomaly"?
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which two numbers best summarize a fault detector for maintenance teams?"
+  options={["Training loss and epochs", "Detection delay and false-alarm rate", "Model size and file colour", "Accuracy only"]}
+  answer={1}
+  explain="They map directly to cost: missed/late failures vs wasted inspections."
+/>
+
+<Quiz
+  id="q2"
+  question="Why require several consecutive anomalous windows before alerting?"
+  options={["To slow the system down", "Persistence filters out one-off spikes", "To save memory", "MQTT requires it"]}
+  answer={1}
+  explain="Persistence and hysteresis are cheap, effective decision-layer tools."
+/>
+
+<Innovate>
+
+Estimate remaining useful life: fit a trend to the health score after detection and predict when it crosses a "must stop" level. How uncertain is that prediction? Show an interval, not just a date.
+
+</Innovate>

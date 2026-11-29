@@ -1,0 +1,125 @@
+---
+id: actuators
+title: "Actuators: motors, servos, relays, displays"
+track: "Track 5: IoT"
+order: 9
+level: beginner
+tier: 1
+est_minutes: 40
+prereqs: [components, digital-logic-adc-pwm]
+objectives:
+  - Drive DC motors with an H-bridge, servos with pulses and steppers with sequences
+  - Switch high-power loads safely with relays and MOSFETs
+  - Choose the right actuator for a job
+---
+
+## 1. Making things move
+
+<Diagram
+  title="Driving any actuator safely"
+  height={210}
+  steps={[
+    { text: "The microcontroller pin gives a weak control signal: 3.3 V, a few mA.", active: ["mcu"] },
+    { text: "A driver (transistor, MOSFET, H-bridge, relay module) uses that signal to switch a much larger current.", active: ["mcu", "drv"] },
+    { text: "The actuator gets power from its own supply. Grounds are connected so the control signal has a reference.", active: ["drv", "act", "psu"] },
+    { text: "Protection: flyback diodes for coils/motors, fuses, and software time limits.", active: ["prot", "act"] }
+  ]}
+  nodes={[
+    { id: "mcu", label: "GPIO pin", x: 0, y: 60, kind: "hw", detail: "Control only, never power." },
+    { id: "drv", label: "Driver", x: 200, y: 60, kind: "hw", detail: "MOSFET, H-bridge, relay." },
+    { id: "act", label: "Actuator", x: 400, y: 60, kind: "hw", detail: "Motor, pump, valve, servo." },
+    { id: "psu", label: "Separate supply", x: 400, y: 160, kind: "hw", detail: "Sized for peak current." },
+    { id: "prot", label: "Protection", x: 600, y: 60, kind: "loss", detail: "Diode, fuse, timeout." }
+  ]}
+  edges={[["mcu", "drv"], ["drv", "act"], ["psu", "act"], ["prot", "act"]]}
+/>
+
+<MotorLab />
+
+<CompareLab
+  title="Actuator chooser"
+  columns={["Actuator", "Control", "Good for", "Needs"]}
+  rows={[
+    ["DC motor", "PWM speed + H-bridge direction", "Fans, wheels, pumps", "Driver (L298N, DRV8833, TB6612), flyback diodes"],
+    ["Hobby servo", "50 Hz pulse 0.5–2.5 ms", "Precise angles 0–180°: valves, flaps", "5 V supply that can deliver ~1 A peaks"],
+    ["Stepper", "Step/direction sequence", "Exact positioning: 3D printers, plotters", "Driver (A4988, TMC2209), more power"],
+    ["Relay", "Digital on/off", "Switching mains appliances, pumps", "Driver transistor + flyback diode, isolation"],
+    ["MOSFET", "Digital or PWM", "LED strips, 12 V pumps, heaters", "Logic-level gate, heatsink at high current"],
+    ["Buzzer / speaker", "Digital or PWM tone", "Alerts", "Transistor for loud ones"],
+    ["OLED / LCD", "I2C / SPI", "Showing readings", "A display library"]
+  ]}
+/>
+
+<MicroSim
+  title="Sweep a servo with PWM"
+  seconds={8}
+  parts={[{ type: "servo", pin: 15 }]}
+  code={`from machine import Pin, PWM
+import time
+
+servo = PWM(Pin(15), freq=50)          # servos expect a pulse every 20 ms
+
+def angle(deg):
+    pulse_ms = 0.5 + deg / 180 * 2.0    # 0.5 ms = 0°, 2.5 ms = 180°
+    servo.duty_u16(int(pulse_ms / 20 * 65535))
+
+for deg in list(range(0, 181, 30)) + list(range(180, -1, -30)):
+    angle(deg)
+    print("angle", deg)
+    time.sleep(0.5)`}
+/>
+
+<MicroSim
+  title="A pump relay with a safety timeout"
+  seconds={10}
+  parts={[{ type: "led", pin: 26, color: "#0a84ff", label: "pump relay" }, { type: "button", pin: 14 }]}
+  code={`from machine import Pin
+import time
+
+pump = Pin(26, Pin.OUT, value=0)
+button = Pin(14, Pin.IN, Pin.PULL_UP)   # pressed reads 0
+MAX_ON_MS = 3000                        # safety limit
+
+while True:
+    if button.value() == 0:
+        start = time.ticks_ms()
+        pump.on()
+        print("pump ON")
+        while button.value() == 0 and time.ticks_diff(time.ticks_ms(), start) < MAX_ON_MS:
+            time.sleep_ms(50)
+        pump.off()
+        print("pump OFF after", time.ticks_diff(time.ticks_ms(), start), "ms")
+    time.sleep_ms(50)`}
+/>
+
+## Try it live: servo and stepper numbers
+
+<ServoStepperLab />
+
+<BreakIt title="Hold the button forever">
+
+In the relay simulation set the button press to "1-9" (held 8 seconds): the pump still switches off after 3 s. Remove the timeout condition and run again: the pump stays on as long as the button (or a stuck sensor or a bug) says so. Every actuator that can cause damage needs a software limit and ideally a hardware one (a fuse, a float switch).
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Which actuator gives exact position without a sensor?"
+  options={["DC motor", "Stepper motor", "Relay", "Buzzer"]}
+  answer={1}
+  explain="Steppers move a fixed angle per step; position is known unless steps are skipped (overload)."
+/>
+
+<Quiz
+  id="q2"
+  question="Can you power a DC motor directly from a GPIO pin?"
+  options={["Yes, always works", "No: it needs a driver", "Only at 3.3 V", "Only if you use PWM"]}
+  answer={1}
+  explain="Motors need hundreds of mA and create voltage spikes that can destroy the microcontroller."
+/>
+
+<Innovate>
+
+Modify the servo code to follow the potentiometer (add a pot part on GPIO 34 in your head, or copy the EMA example): read the ADC, map 0–65535 to 0–180°, and move the servo. You've built a remote-controlled valve.
+
+</Innovate>

@@ -1,0 +1,89 @@
+---
+id: sensor-anomaly
+title: "Predictive maintenance: anomaly detection on sensors"
+track: "Track 5: IoT"
+order: 24
+level: intermediate
+tier: 1
+est_minutes: 40
+prereqs: [anomaly-detection, signal-conditioning]
+objectives:
+  - Learn normal behaviour from healthy machine data
+  - Detect faults with rolling statistics and spectral features
+  - Balance detection delay against false alarms
+---
+
+## 1. Catch the bearing before it breaks
+
+Machines change before they fail: vibration grows, new frequencies appear, temperature creeps. Learn what "healthy" looks like, then watch for deviations.
+
+<SignalFilterLab tab="anomaly" />
+
+<Diagram
+  title="Predictive maintenance pipeline"
+  height={220}
+  steps={[
+    { text: "Sample vibration (accelerometer at 1–10 kHz) and temperature.", active: ["s"] },
+    { text: "Every few seconds compute features: RMS, peak, kurtosis, energy in frequency bands (FFT).", active: ["s", "f"] },
+    { text: "Learn the healthy baseline: mean and spread of each feature (or an autoencoder/isolation forest).", active: ["f", "base"] },
+    { text: "Score new windows by distance from the baseline; alert when it persists above a threshold.", active: ["base", "score", "alert"] }
+  ]}
+  nodes={[
+    { id: "s", label: "Vibration sensor", x: 0, y: 60, kind: "hw", detail: "MEMS accelerometer on the motor housing." },
+    { id: "f", label: "Features per window", x: 180, y: 60, kind: "data", detail: "Can run on the device (TinyML-style)." },
+    { id: "base", label: "Healthy baseline", x: 360, y: 60, kind: "model", detail: "Per machine: each one vibrates differently." },
+    { id: "score", label: "Anomaly score", x: 540, y: 0, kind: "loss", detail: "z-score, Mahalanobis, reconstruction error." },
+    { id: "alert", label: "Maintenance ticket", x: 540, y: 120, kind: "app", detail: "With the evidence (which feature, how much)." }
+  ]}
+  edges={[["s", "f"], ["f", "base"], ["base", "score"], ["score", "alert"]]}
+/>
+
+<CodeCell
+  title="Spectral features reveal a fault frequency"
+  code={`import numpy as np
+import matplotlib.pyplot as plt
+fs = 2000; t = np.arange(fs) / fs
+rng = np.random.default_rng(0)
+healthy = np.sin(2 * np.pi * 50 * t) + 0.3 * rng.normal(size=fs)                 # 50 Hz motor rotation
+faulty = healthy + 0.6 * np.sin(2 * np.pi * 157 * t) * (1 + np.sin(2 * np.pi * 50 * t))   # bearing defect tone
+def bands(x):
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))); f = np.fft.rfftfreq(len(x), 1 / fs)
+    return {f"{lo}-{hi} Hz": round(float(spec[(f >= lo) & (f < hi)].sum()), 1) for lo, hi in [(0, 100), (100, 200), (200, 400)]}, f, spec
+for name, x in [("healthy", healthy), ("faulty", faulty)]:
+    b, f, spec = bands(x)
+    print(f"{name:8s} RMS {np.sqrt(np.mean(x ** 2)):.2f}  band energy {b}")
+    plt.plot(f[:400], spec[:400], label=name)
+plt.legend(); plt.xlabel("Hz"); plt.title("vibration spectrum")`}
+/>
+
+## Try it live: price the threshold
+
+<CostThresholdLab />
+
+<BreakIt title="Baseline from a sick machine">
+
+Move "when the bearing starts failing" to sample 70 (just after the 60-sample baseline window). The baseline now includes early-fault behaviour, so the detector considers it normal and detection is late or missed. Collect baselines right after installation or maintenance, and refresh them carefully.
+
+</BreakIt>
+
+<Quiz
+  id="q1"
+  question="Why use frequency-band features rather than only overall vibration RMS?"
+  options={["They look nicer on a plot", "Faults show up at set frequencies early", "RMS can't be computed", "They lower the sampling rate"]}
+  answer={1}
+  explain="Spectral features give earlier and more specific warnings."
+/>
+
+<Quiz
+  id="q2"
+  question="Lowering the alert threshold usually…"
+  options={["Reduces false alarms", "Catches faults earlier, more false alarms", "Has no effect on detection", "Raises the sampling rate"]}
+  answer={1}
+  explain="Choose it based on the cost of a missed failure vs the cost of an unnecessary inspection (the metrics lesson's cost curve)."
+/>
+
+<Innovate>
+
+Combine features into a multivariate detector: use the band energies from healthy windows to fit an isolation forest (Track 1), then score faulty windows. Does it detect the fault earlier than the single rolling-RMS feature?
+
+</Innovate>
